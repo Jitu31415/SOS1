@@ -1,0 +1,7 @@
+<resources>
+    <color name="background">#0B1120</color>
+    <color name="icon_background">#DC2626</color>
+    <style name="Theme.SignalLink" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+    </style>
+</resources>
