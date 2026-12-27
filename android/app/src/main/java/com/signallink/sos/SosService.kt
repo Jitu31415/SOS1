@@ -10,7 +10,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
-import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertisingSet
 import android.bluetooth.le.AdvertisingSetCallback
 import android.bluetooth.le.AdvertisingSetParameters
@@ -29,7 +28,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.ParcelUuid
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -61,7 +60,7 @@ data class Profile(
     }
 }
 
-private fun prefs(context: Context) = context.getSharedPreferences("sos", Context.MODE_PRIVATE)
+internal fun prefs(context: Context) = context.getSharedPreferences("sos", Context.MODE_PRIVATE)
 
 data class SosState(
     val active: Boolean = false,
@@ -70,6 +69,8 @@ data class SosState(
     val problem: String? = null,
     val location: Location? = null,
     val siren: Boolean = false,
+    /** A rescuer in range is making this phone sound. */
+    val rung: Boolean = false,
 )
 
 /**
@@ -81,6 +82,7 @@ class SosService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val locations by lazy { getSystemService(LocationManager::class.java) }
     private val siren by lazy { Siren(this) }
+    private val mesh by lazy { Mesh.get(this) }
     private var beaconId = 0
     private var running = false
     private var advertising: AdvertisingSet? = null
@@ -91,6 +93,7 @@ class SosService : Service() {
 
     private val systemEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == BluetoothAdapter.ACTION_STATE_CHANGED) mesh.bluetoothChanged()
             when (intent.action) {
                 BluetoothAdapter.ACTION_STATE_CHANGED ->
                     when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, 0)) {
@@ -126,7 +129,10 @@ class SosService : Service() {
         if (!running) begin()
         when (intent?.action) {
             ACTION_SIREN -> setSiren(!mutableState.value.siren)
-            ACTION_REFRESH -> searchForLocation()
+            ACTION_REFRESH -> {
+                searchForLocation()
+                mesh.wake()
+            }
         }
         updatePacket()
         scheduleRefresh()
@@ -146,6 +152,10 @@ class SosService : Service() {
         )
         searchForLocation()
         startAdvertising()
+        // Listening comes second and may fail without harm: the SOS itself does not depend on it.
+        mesh.onListeningChanged = ::updatePacket
+        mesh.onRing = ::rung
+        mesh.startSos(beaconId)
     }
 
     override fun onDestroy() {
@@ -154,6 +164,7 @@ class SosService : Service() {
             unregisterReceiver(systemEvents)
             stopAdvertising()
             stopLocationSearch()
+            mesh.stopSos()
             siren.stop()
             getSystemService(AlarmManager::class.java).cancel(refreshIntent())
             main.removeCallbacksAndMessages(null)
@@ -189,6 +200,7 @@ class SosService : Service() {
                     notifyState()
                 } else {
                     advertiseCallback = null
+                    mesh.giveWay()
                     fail("Bluetooth could not start the SOS (error $status). Trying again. If this stays, turn Bluetooth off and on.")
                     main.postDelayed({ startAdvertising() }, RETRY_MS)
                 }
@@ -235,10 +247,8 @@ class SosService : Service() {
         set.setScanResponseData(detailsData(beacon))
     }
 
-    private fun mainData(beacon: Beacon) = serviceData(Beacon.MAIN_UUID, beacon.encodeMain())
-    private fun detailsData(beacon: Beacon) = serviceData(Beacon.DETAILS_UUID, Beacon.encodeDetails(beacon.details!!))
-    private fun serviceData(uuid: java.util.UUID, bytes: ByteArray): AdvertiseData =
-        AdvertiseData.Builder().addServiceData(ParcelUuid(uuid), bytes).build()
+    private fun mainData(beacon: Beacon) = Mesh.service(Beacon.MAIN_UUID, beacon.encodeMain())
+    private fun detailsData(beacon: Beacon) = Mesh.service(Beacon.DETAILS_UUID, Beacon.encodeDetails(beacon.details!!))
 
     private fun currentBeacon(): Beacon {
         val profile = Profile.load(this)
@@ -257,6 +267,7 @@ class SosService : Service() {
                 fixAgeMinutes = location?.ageMinutes(),
                 name = profile.name,
             ),
+            listening = mesh.state.value.scanning,
         )
     }
 
@@ -305,22 +316,37 @@ class SosService : Service() {
     )
 
     private fun setSiren(on: Boolean) {
+        main.removeCallbacks(endRing)
         if (on) siren.start() else siren.stop()
-        mutableState.value = mutableState.value.copy(siren = on)
+        mutableState.value = mutableState.value.copy(siren = on, rung = false)
+    }
+
+    /** Heard many times a second while a rescuer asks. The person here may be unable to press anything. */
+    private fun rung() {
+        val state = mutableState.value
+        if (state.siren && !state.rung) return // already on, by their own choice
+        main.removeCallbacks(endRing)
+        main.postDelayed(endRing, RING_MS)
+        if (state.rung) return
+        ringLock.acquire(2 * RING_MS)
+        siren.start()
+        mutableState.value = state.copy(siren = true, rung = true)
+        notifyState()
+    }
+
+    private val ringLock by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SignalLink:ring")
+            .apply { setReferenceCounted(false) }
+    }
+
+    private val endRing = Runnable {
+        setSiren(false)
+        notifyState()
     }
 
     private fun enterForeground(): Boolean {
-        val bluetooth = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
-        val location = if (Build.VERSION.SDK_INT >= 29 && hasLocationPermission(this)) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
-        // After a restart in the background Android may refuse the location type. The SOS matters more.
-        for (type in listOf(bluetooth or location, bluetooth).distinct()) {
-            try {
-                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), type)
-                return true
-            } catch (e: RuntimeException) {
-                mutableState.value = SosState(problem = "Android blocked the SOS from starting: ${e.message}")
-            }
-        }
+        val refused = goForeground(this, NOTIFICATION_ID, notification()) ?: return true
+        mutableState.value = SosState(problem = "Android blocked the SOS from starting: $refused")
         stopSelf()
         return false
     }
@@ -336,7 +362,7 @@ class SosService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_sos)
             .setContentTitle(if (state.broadcasting) "SOS is broadcasting" else "SOS is not being sent")
-            .setContentText(state.problem ?: if (state.broadcasting) "Phones nearby with SignalLink can find you." else "Starting…")
+            .setContentText(if (state.rung) "A rescuer nearby is making this phone sound." else state.problem ?: if (state.broadcasting) "Phones nearby with SignalLink can find you." else "Starting…")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(
@@ -352,6 +378,7 @@ class SosService : Service() {
         private const val CHANNEL = "sos"
         private const val NOTIFICATION_ID = 1
         private const val RETRY_MS = 10_000L
+        private const val RING_MS = 30_000L
         private const val SEARCH_MS = 2 * 60_000L
         private const val REFRESH_MS = 15 * 60_000L
 
@@ -381,6 +408,23 @@ class SosService : Service() {
             ContextCompat.startForegroundService(context, Intent(context, SosService::class.java).setAction(action))
         }
     }
+}
+
+/** Null when it worked, otherwise why Android refused. */
+fun goForeground(service: Service, id: Int, notification: Notification): String? {
+    val bluetooth = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+    val location = if (Build.VERSION.SDK_INT >= 29 && hasLocationPermission(service)) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+    var refused: String? = null
+    // After a restart in the background Android may refuse the location type. The SOS matters more.
+    for (type in listOf(bluetooth or location, bluetooth).distinct()) {
+        try {
+            ServiceCompat.startForeground(service, id, notification, type)
+            return null
+        } catch (e: RuntimeException) {
+            refused = e.message ?: "unknown reason"
+        }
+    }
+    return refused
 }
 
 fun Location.ageMinutes(): Int =

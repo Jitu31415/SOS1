@@ -1,73 +1,133 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#0f172a" />
-    <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <title>SignalLink SOS</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-    <link rel="manifest" href="/manifest.json">
-    <style>
-      body {
-        font-family: 'Inter', sans-serif;
-        background-color: #0f172a;
-        color: #e2e8f0;
-        /* Prevent pull-to-refresh on mobile */
-        overscroll-behavior-y: none;
-        /* Disable text selection for app-like feel */
-        user-select: none;
-        -webkit-user-select: none;
-        /* Remove tap highlight */
-        -webkit-tap-highlight-color: transparent;
-      }
-      .font-mono {
-        font-family: 'JetBrains Mono', monospace;
-      }
-      /* Custom scrollbar for app-like feel */
-      ::-webkit-scrollbar {
-        width: 4px;
-      }
-      ::-webkit-scrollbar-track {
-        background: #0f172a;
-      }
-      ::-webkit-scrollbar-thumb {
-        background: #334155;
-        border-radius: 2px;
-      }
-      /* Safe area padding for notched phones */
-      .pb-safe {
-        padding-bottom: env(safe-area-inset-bottom);
-      }
-    </style>
-  <script type="importmap">
-{
-  "imports": {
-    "react": "https://aistudiocdn.com/react@^19.2.0",
-    "react/": "https://aistudiocdn.com/react@^19.2.0/",
-    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.0/",
-    "lucide-react": "https://aistudiocdn.com/lucide-react@^0.554.0",
-    "d3": "https://aistudiocdn.com/d3@^7.9.0"
-  }
-}
-</script>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SignalLink SOS</title>
+<meta name="description" content="A free Android app that sends an SOS from phone to phone over Bluetooth after an earthquake, with no internet or phone signal.">
+<meta property="og:title" content="SignalLink SOS">
+<meta property="og:description" content="An SOS that travels from phone to phone, with no internet or phone signal.">
+<meta property="og:image" content="https://jitu31415.github.io/SOS1/media/hero.jpg">
+<meta name="theme-color" content="#0f3a4c">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%23d92d20'/%3E%3Cpath d='M9 16a7 7 0 0 1 14 0M5.5 16a10.5 10.5 0 0 1 21 0' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='16' cy='17' r='3' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--ink:#0c2029;--soft:#42545c;--ground:#f5ece0;--deep:#12394a;--red:#d92d20;--yel:#ffc42e}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--ground);color:var(--ink);font:17px/1.55 Barlow,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:"Barlow Semi Condensed",Bahnschrift,"Arial Narrow",sans-serif;font-weight:700;line-height:1.06;margin:0;text-wrap:balance}
+h1{font-size:clamp(38px,6vw,68px)}h2{font-size:clamp(30px,4vw,46px)}h3{font-size:24px}
+p{margin:.7em 0 0;max-width:66ch}a{color:inherit;text-underline-offset:3px}img,video{max-width:100%;height:auto;display:block}
+.band{padding:clamp(48px,7vw,96px) max(5vw,18px)}.in{max-width:1200px;margin:auto}
+nav{position:absolute;inset:0 0 auto;z-index:1;color:#fff}nav .in{display:flex;flex-wrap:wrap;gap:6px 26px;align-items:center;padding:18px max(5vw,18px);max-width:calc(1200px + 10vw)}
+nav b{font:700 22px "Barlow Semi Condensed",Bahnschrift,sans-serif;margin-right:auto}nav a{text-decoration:none;padding:8px 0}nav a:hover{text-decoration:underline}
+header{position:relative;color:#fff;background:#0f3a4c url(media/hero.jpg) 50% 100%/cover;min-height:min(860px,96vh);display:flex;align-items:flex-start}
+header::before{content:"";position:absolute;inset:0;background:linear-gradient(#0b2a38f2,#0b2a38d0 38%,#0b2a3800 66%)}
+header .in{position:relative;width:100%;margin:0 auto;padding:112px max(5vw,18px) 0;max-width:calc(1200px + 10vw)}
+header p{font-size:clamp(18px,2vw,22px);max-width:44ch}
+.go{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
+.btn{display:inline-flex;align-items:center;min-height:52px;padding:0 26px;border-radius:10px;background:var(--red);color:#fff;font-weight:600;font-size:19px;text-decoration:none}
+.btn:hover{background:#b9231a}.btn.alt{background:#fff;color:var(--ink)}.btn.alt:hover{background:#ffe9bd}
+:focus-visible{outline:3px solid var(--yel);outline-offset:3px}
+.warn{background:var(--yel);padding:18px max(5vw,18px)}.warn p{margin:auto;max-width:1200px;font-weight:600}
+.film{background:var(--ink);color:#fff}.film video{width:100%;aspect-ratio:16/9;border-radius:12px;margin-top:26px;background:#000}.film small{display:block;margin-top:12px;color:#b9cbd3;font-size:15px}
+ol.steps{list-style:none;margin:38px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px 28px}
+.steps img{width:100%;max-width:270px;border-radius:26px;border:7px solid var(--ink);background:var(--ink)}.steps h3{margin-top:20px}.steps p{font-size:16px;color:var(--soft)}
+.crowd{background:linear-gradient(#174a5b,#0d2c38);color:#fff}
+.lab{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:34px;margin-top:30px;align-items:center}
+canvas{width:100%;aspect-ratio:10/7;background:#0a1b22;border-radius:14px;display:block}
+label{display:block;font-weight:600;margin-top:20px}label output{float:right}input[type=range]{width:100%;height:44px;accent-color:var(--yel);margin:0}
+.seg{display:flex;gap:8px;margin-top:8px}.seg button{flex:1;min-height:46px;border:2px solid #ffffff66;border-radius:9px;background:none;color:#fff;font:600 16px Barlow,sans-serif;cursor:pointer}.seg button[aria-pressed=true]{background:var(--yel);border-color:var(--yel);color:var(--ink)}
+.big{font-size:clamp(44px,6vw,76px);color:var(--yel)}.say{font-size:19px;min-height:4.7em}
+.note{color:#c4d6dd;font-size:15.5px}
+table{border-collapse:collapse;width:100%;margin-top:16px}th,td{text-align:right;padding:9px 6px;border-bottom:1px solid #ffffff2e}th:first-child,td:first-child{text-align:left}th{font-weight:600}tr.key td{color:var(--yel);font-weight:600}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px 64px}
+.why h3+p{margin-top:.3em}.why .two>div{border-top:3px solid var(--ink);padding-top:16px}
+.limits{background:#e4572e;color:#1a0d08}.limits ul{margin:24px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px 40px}.limits li b{display:block;font:700 23px/1.15 "Barlow Semi Condensed",Bahnschrift,sans-serif;margin-bottom:4px}
+.get ol{padding-left:1.2em;margin:16px 0 0}.get li{margin-top:8px;padding-left:4px}
+footer{background:var(--ink);color:#c4d6dd;padding:34px max(5vw,18px)}footer .in{display:flex;flex-wrap:wrap;gap:10px 30px}footer span{margin-right:auto}
+@media(max-width:900px){ol.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.lab,.two{grid-template-columns:minmax(0,1fr)}.limits ul{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){nav a:not(.keep){display:none}header{background-position:40% 100%;background-size:auto 62%;background-repeat:no-repeat;background-color:#0f3a4c;min-height:880px}header::before{background:linear-gradient(#0f3a4c 42%,#0f3a4c00 62%)}ol.steps{gap:30px 16px}.steps img{border-width:5px;border-radius:18px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
 </head>
-  <body>
-    <div id="root"></div>
-    <script>
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/service-worker.js')
-            .then(registration => {
-              console.log('SW registered: ', registration);
-            })
-            .catch(registrationError => {
-              console.log('SW registration failed: ', registrationError);
-            });
-        });
-      }
-    </script>
-  </body>
-</html>
+<body>
+<nav aria-label="Main"><div class="in"><b>SignalLink SOS</b><a href="#story">Video</a><a href="#how">How it works</a><a href="#threshold">How many phones?</a><a href="#limits">Limits</a><a class="keep" href="https://github.com/Jitu31415/SOS1">Source code</a></div></nav>
+<header><div class="in">
+<h1>An SOS that travels from phone to phone</h1>
+<p>After an earthquake there may be no internet and no phone signal. SignalLink sends your SOS over Bluetooth, and every phone that hears it passes it on.</p>
+<div class="go"><a class="btn" href="https://github.com/Jitu31415/SOS1/releases/latest/download/SignalLink-SOS.apk">Download for Android</a><a class="btn alt" href="#story">Watch the story</a></div>
+</div></header>
+<div class="warn"><p>This is an early prototype. It has not been tested in rubble or by rescue teams. If you have any phone signal, call your emergency number first.</p></div>
+
+<section class="band film" id="story"><div class="in"><h2>Two minutes under the rubble</h2>
+<video controls preload="none" playsinline poster="media/poster.jpg" src="media/signallink.mp4">Your browser cannot play this video. <a href="media/signallink.mp4">Download it</a>.</video>
+<small>The story is fictional and animated. The app screens in it are real, taken from emulated phones. It has captions and no speech.</small></div></section>
+
+<section class="band" id="how"><div class="in"><h2>How an SOS reaches someone who can help</h2>
+<ol class="steps">
+<li><img src="media/screens/form.webp" width="480" height="1071" loading="lazy" alt="The SOS screen with Trapped, Injured, 2 people and the name Rina filled in"><h3>Tap SOS</h3><p>The phone calls out over Bluetooth until you stop it, even with the screen off. You can add your name, how many people are with you, and whether you are hurt.</p></li>
+<li><img src="media/screens/sos.webp" width="480" height="1071" loading="lazy" alt="The SOS screen saying another phone picked up your SOS"><h3>Other phones repeat it</h3><p>Phones that are searching, helping or sending their own SOS all pass it on. Your screen tells you when another phone has picked it up.</p></li>
+<li><img src="media/screens/relay.webp" width="480" height="1071" loading="lazy" alt="A rescuer's screen: Rina, passed on by 3 phones, about 503 metres south-west"><h3>It crosses the gaps</h3><p>Someone walking carries the message with them. Rescuers out of range see who needs help, how old the news is, and which way to go.</p></li>
+<li><img src="media/screens/ringing.webp" width="480" height="1071" loading="lazy" alt="A rescuer's screen in range, asking Rina's phone to sound"><h3>Then follow the signal</h3><p>In range, a bar shows whether you are getting closer. You can make their phone sound its siren, even if they cannot answer.</p></li>
+</ol></div></section>
+
+<section class="band crowd" id="threshold"><div class="in"><h2>How many phones does it take?</h2>
+<p>There is a tipping point. When each phone has fewer than about 4.5 others in range, an SOS stays on a small island. Just above that, the islands join and it reaches almost everyone.</p>
+<div class="lab"><canvas id="net" role="img" aria-label="A simulated crowd of phones. Yellow phones have received the SOS."></canvas>
+<div><div class="big" id="share">0%</div><div class="say" id="say" role="status"></div>
+<label for="dens">Phones with SignalLink per km² <output id="densOut" for="dens"></output></label><input id="dens" type="range" min="0" max="100" value="52">
+<label id="rl">Bluetooth range</label><div class="seg" role="group" aria-labelledby="rl"><button data-r="10">10 m</button><button data-r="30" aria-pressed="true">30 m</button><button data-r="50">50 m</button></div>
+</div></div>
+<div class="two" style="margin-top:44px"><div><h3>The maths</h3>
+<p>If phones are scattered at random, only one number matters: the average number of others in range, <b>k = density × π × range²</b>. Percolation theory puts the tipping point at k ≈ 4.51.</p>
+<p>That is about <b>1,600 phones per km²</b> at 30 m range, 570 at 50 m, and 14,400 at 10 m. Aim for 7 in range, not 4.5, for a mesh you can count on.</p>
+<p class="note">Real phones cluster in buildings and streets, and concrete shortens range, so treat these as a guide.</p></div>
+<div><h3>What the app's own relay code does</h3>
+<table><thead><tr><th>Others in range</th><th>Nobody moves</th><th>1 in 5 walking</th></tr></thead><tbody>
+<tr><td>2</td><td>1%</td><td>27%</td></tr><tr><td>3</td><td>5%</td><td>85%</td></tr><tr><td>4</td><td>24%</td><td>100%</td></tr><tr class="key"><td>4.5</td><td>67%</td><td>100%</td></tr><tr><td>5</td><td>94%</td><td>100%</td></tr><tr><td>7</td><td>100%</td><td>100%</td></tr></tbody></table>
+<p class="note">Phones reached after 5 minutes. Average of 12 simulated crowds of 400 phones. Walkers go in straight lines with nothing in their way, which is kinder than a real street.</p></div></div>
+</div></section>
+
+<section class="band why"><div class="in"><h2>Why these features</h2><div class="two" style="margin-top:32px">
+<div><h3>Anyone can be the rescuer</h3><p>A <a href="https://discovery-pp.ucl.ac.uk/10117355/12/Kelman_Search%20without%20rescue_%20Evaluating%20the%20international%20search%20and%20rescue%20response%20to%20earthquake%20disasters_VoR.pdf">review of earthquake rescues</a> found that relatives, neighbours and local people did the digging in 60% to 100% of the cases described. So searching and helping need no training, account or special hardware.</p></div>
+<div><h3>Make them heard</h3><p>Search teams <a href="https://fema.gov/pdf/emergency/usr/appen_a.pdf">call out, then go quiet and listen</a>. That fails when someone cannot answer. A rescuer in range can sound the trapped person's phone for them.</p></div>
+<div><h3>Tell them someone heard</h3><p>A trapped person normally has no idea whether anyone knows. SignalLink listens for its own SOS coming back, and says so.</p></div>
+<div><h3>Safer ways to signal</h3><p>The SOS screen carries short advice: cover your mouth, keep still, and <a href="https://www.ready.gov/earthquakes">knock or whistle instead of shouting</a>. It works with no internet.</p></div>
+</div></div></section>
+
+<section class="band limits" id="limits"><div class="in"><h2>Know the limits</h2><ul>
+<li><b>Each hop is short</b>Usually 10 to 50 metres, and less through concrete. An SOS goes further only where other phones have the app.</li>
+<li><b>Not tested on a disaster</b>The mesh has been tested in simulations and between two emulated phones, not yet between real ones.</li>
+<li><b>An empty list proves nothing</b>Someone may be there with a dead phone, or without the app.</li>
+<li><b>Anyone nearby can read it</b>Messages are not private or verified. Your position is visible to every phone in the mesh, and a fake SOS is possible.</li>
+<li><b>Helping uses battery</b>Helpers stop passing messages on below 15%, and phones sending their own SOS stop below 30%.</li>
+<li><b>Android only</b>iPhones do not let apps broadcast this kind of message.</li>
+</ul></div></section>
+
+<section class="band get"><div class="in two"><div><h2>Set it up before you need it</h2><div class="go"><a class="btn" href="https://github.com/Jitu31415/SOS1/releases/latest/download/SignalLink-SOS.apk">Download for Android</a></div></div>
+<ol><li>Open the downloaded file on a phone with Android 8.0 or newer. Allow the install if Android asks.</li><li>Tap <b>Set up this phone now</b> and allow the permissions.</li><li>Turn on <b>Help SOS messages travel further</b>.</li><li>Ask the people you live and work with to do the same. The mesh is only as good as the number of phones in it.</li></ol></div></section>
+<footer><div class="in"><span>SignalLink SOS. Free and open source.</span><a href="https://github.com/Jitu31415/SOS1">Source code</a><a href="https://github.com/Jitu31415/SOS1/releases">All releases</a><a href="https://github.com/Jitu31415/SOS1/issues">Report a problem</a></div></footer>
+<script>{
+const $=id=>document.getElementById(id),cv=$('net'),g=cv.getContext('2d'),PX=50,VW=1000,VH=700,MAX=1100
+let seed=8,range=30;const rnd=()=>{seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
+const pts=Array.from({length:MAX},(_,i)=>i?[10+rnd()*(VW-20),10+rnd()*(VH-20)]:[VW/2,VH/2])
+const near=(a,b)=>Math.hypot(pts[a][0]-pts[b][0],pts[a][1]-pts[b][1])<PX
+function draw(){
+  const density=Math.round(10**(2+$('dens').value/100*2.35)/10)*10,k=density*Math.PI*(range/1000)**2,n=Math.max(2,Math.min(MAX,Math.round(k*VW*VH/(Math.PI*PX*PX))))
+  const seen=new Uint8Array(n),q=[0],tree=[];seen[0]=1
+  for(let i=0;i<q.length;i++)for(let b=0;b<n;b++)if(!seen[b]&&near(q[i],b)){seen[b]=1;q.push(b);tree.push([q[i],b])}
+  const w=cv.clientWidth*Math.min(2,devicePixelRatio||1);cv.width=w;cv.height=w*VH/VW;g.scale(w/VW,w/VW)
+  g.strokeStyle='#ffc42ecc';g.lineWidth=3;g.beginPath();for(const [a,b] of tree){g.moveTo(...pts[a]);g.lineTo(...pts[b])}g.stroke()
+  for(let i=n-1;i>=0;i--){g.beginPath();g.arc(...pts[i],i?seen[i]?6.5:5:12,0,7);g.fillStyle=i?seen[i]?'#ffc42e':'#7f98a3':'#ef3b2d';g.fill();if(!i){g.lineWidth=4;g.strokeStyle='#fff';g.stroke()}}
+  $('densOut').textContent=density.toLocaleString('en');$('share').textContent=Math.round((q.length-1)/(n-1)*100)+'%'
+  const kk=k>=10?Math.round(k):k.toFixed(1)
+  $('say').textContent=`of this crowd gets the SOS. Each phone has ${kk} others in range on average. `+(k<3.8?'That is below the tipping point, so it needs people walking between islands.':k<5?'That is right at the tipping point.':k<7?'That is above the tipping point.':'That is a dependable mesh.')
+}
+$('dens').addEventListener('input',draw)
+document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{range=+b.dataset.r;document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',x===b));draw()}))
+const ro=new ResizeObserver(draw);ro.observe(cv.parentElement)
+}</script>
+</body></html>
