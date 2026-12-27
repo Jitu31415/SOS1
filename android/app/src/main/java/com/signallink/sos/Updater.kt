@@ -42,8 +42,8 @@ data class UpdateState(
 )
 
 /**
- * Updates the app from its GitHub releases, once a day on Wi-Fi. This is the only part of the app
- * that uses a network, and nothing else waits for it. Installing restarts the app, so an update
+ * Updates the app from its GitHub releases, once a day on Wi-Fi. Only this and the earthquake
+ * list in QuakeService.kt use the internet. Installing restarts the app, so an update
  * never installs by itself while this phone is sending an SOS, searching or helping.
  */
 object Updater {
