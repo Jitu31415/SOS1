@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">SignalLink SOS</string>
+    <string name="saver_label">SignalLink: battery saver for an SOS</string>
+    <string name="saver_description">When an SOS starts, SignalLink opens the battery saver page, presses its switch and closes it again, so that the SOS lasts longer. If nobody touched the phone after an earthquake, it also turns the screen off. It can only see the settings app, and does nothing at any other time.</string>
 </resources>

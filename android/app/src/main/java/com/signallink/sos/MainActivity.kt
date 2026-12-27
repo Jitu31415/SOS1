@@ -23,6 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,8 +56,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 private val Red = Color(0xFFDC2626)
@@ -94,8 +98,19 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         super.onCreate(savedInstanceState)
         setContent {
+            val alarm by QuakeService.alarm.collectAsState()
+            // Over the lock screen, but only while the phone is asking.
+            LaunchedEffect(alarm != null) {
+                if (Build.VERSION.SDK_INT >= 27) {
+                    setShowWhenLocked(alarm != null)
+                    setTurnScreenOn(alarm != null)
+                }
+            }
             MaterialTheme(colorScheme = Colors) {
-                Surface(Modifier.fillMaxSize()) { App() }
+                Surface(Modifier.fillMaxSize()) {
+                    val bangla by Lang.bangla.collectAsState()
+                    key(bangla) { alarm?.let { AreYouOk(it) } ?: App() }
+                }
             }
         }
     }
@@ -104,13 +119,18 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         SosService.resumeIfInterrupted(this)
         HelperService.resumeIfWanted(this)
+        QuakeService.resumeIfWanted(this)
+        Updater.schedule(this)
     }
 }
 
 @Composable
 private fun App() {
-    val active = SosService.state.collectAsState().value.active
+    val sos by SosService.state.collectAsState()
+    val active = sos.active
     var screen by rememberSaveable { mutableStateOf(if (active) Screen.SOS else Screen.HOME) }
+    // Whoever picks the phone up should see at once how to stop or confirm it.
+    LaunchedEffect(sos.automatic) { if (sos.automatic) screen = Screen.SOS }
     BackHandler(screen != Screen.HOME) { screen = Screen.HOME }
     Box(Modifier.safeDrawingPadding()) {
         when (screen) {
@@ -125,23 +145,43 @@ private fun App() {
 
 @Composable
 private fun HomeScreen(sosActive: Boolean, onSos: () -> Unit, onSearch: () -> Unit) = Page {
-    Text("SignalLink SOS", fontSize = 30.sp, fontWeight = FontWeight.Black)
-    Text("Finds people by Bluetooth. No internet or phone signal needed.", color = Muted)
-    BigChoice(if (sosActive) "Your SOS is on" else "I need help", if (sosActive) "Tap to see or stop it" else "Send an SOS to every rescuer nearby", Red, Color.White, onSos)
-    BigChoice("I am searching", "Find phones that are sending an SOS", Green, Color(0xFF052E16), onSearch)
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Text("SignalLink SOS", fontSize = 30.sp, fontWeight = FontWeight.Black)
+        val context = LocalContext.current
+        val bangla by Lang.bangla.collectAsState()
+        TextButton({ Lang.set(context, !bangla) }) { Text(if (bangla) "English" else "বাংলা", fontSize = 18.sp) }
+    }
+    Text(tr("Finds people by Bluetooth. No internet or phone signal needed."), color = Muted)
+    BigChoice(if (sosActive) tr("Your SOS is on") else tr("I need help"), if (sosActive) tr("Tap to see or stop it") else tr("Send an SOS to every rescuer nearby"), Red, Color.White, onSos)
+    BigChoice(tr("I am searching"), tr("Find phones that are sending an SOS"), Green, Color(0xFF052E16), onSearch)
+    EmergencyCall()
     HelperSwitch()
+    QuakeSwitch()
     Readiness()
+    KeepRunning()
+    Updates()
     Card(colors = CardDefaults.cardColors()) {
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(6.dp)) {
-            Text("Know the limits", fontWeight = FontWeight.Bold)
+            Text(tr("Know the limits"), fontWeight = FontWeight.Bold)
             Text(
-                "Bluetooth usually reaches 10 to 50 metres, and less through concrete. An SOS travels " +
-                    "further only where other phones with SignalLink pass it on. If you have any phone " +
-                    "signal, call for help first.",
+                tr("Bluetooth usually reaches 10 to 50 metres, and less through concrete. An SOS travels further only where other phones with SignalLink pass it on. If you have any phone signal, call for help first."),
                 color = Muted,
             )
             val context = LocalContext.current
-            TextButton({ context.open(Intent(Intent.ACTION_DIAL)) }) { Text("Open the phone dialler") }
+            TextButton({ context.open(Intent(Intent.ACTION_DIAL)) }) { Text(tr("Open the phone dialler")) }
+        }
+    }
+}
+
+/** Reaches further than any Bluetooth, for as long as there is a phone signal. Only fills in the number. */
+@Composable
+private fun EmergencyCall() {
+    val context = LocalContext.current
+    if (!remember { inBangladesh(context) }) return
+    OutlinedButton({ context.open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:999"))) }, Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(tr("Call 999"), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(tr("Police, fire and ambulance. Free, but needs phone signal."), color = Muted, textAlign = TextAlign.Center)
         }
     }
 }
@@ -167,16 +207,16 @@ private fun HelperSwitch() {
     Card(colors = CardDefaults.cardColors()) {
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Text("Help SOS messages travel further", Modifier.weight(1f).padding(end = 12.dp), fontWeight = FontWeight.Bold)
+                Text(tr("Help SOS messages travel further"), Modifier.weight(1f).padding(end = 12.dp), fontWeight = FontWeight.Bold)
                 Switch(on, { if (it) turnOn() else HelperService.set(context, false) })
             }
             val problem = mesh.problem ?: mesh.quietBecause
             Text(
                 when {
-                    !on -> "Your phone listens in the background and repeats any SOS it hears. Uses some battery."
+                    !on -> tr("Your phone listens in the background and repeats any SOS it hears. Uses some battery.")
                     problem != null -> problem
-                    mesh.passingOn > 0 -> "Passing on ${mesh.passingOn} SOS now. Tap I am searching to see who."
-                    else -> "On. No SOS heard yet."
+                    mesh.passingOn > 0 -> tr("Passing on %s SOS now. Tap I am searching to see who.", mesh.passingOn)
+                    else -> tr("On. No SOS heard yet.")
                 },
                 color = when {
                     !on -> Muted
@@ -188,6 +228,51 @@ private fun HelperSwitch() {
     }
 }
 
+@Composable
+private fun QuakeSwitch() {
+    val context = LocalContext.current
+    val on by QuakeService.active.collectAsState()
+    val turnOn = rememberPrepare { QuakeService.set(context, true) }
+    Card(colors = CardDefaults.cardColors()) {
+        Column(Modifier.padding(16.dp), Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Text(tr("SOS by itself after an earthquake"), Modifier.weight(1f).padding(end = 12.dp), fontWeight = FontWeight.Bold)
+                Switch(on, { if (it) turnOn() else QuakeService.set(context, false) })
+            }
+            Text(
+                if (on) tr("On, while this phone lies still. It cannot tell shaking from walking while you carry it. Keep Bluetooth on.")
+                else tr("If this phone lies still and feels strong shaking, it sounds for a minute and then sends an SOS, unless you stop it. Uses some battery."),
+                color = if (on) Green else Muted,
+            )
+        }
+    }
+}
+
+/** The phone felt strong shaking. The buttons are big, because hands may be shaking too. */
+@Composable
+private fun AreYouOk(sendsAt: Long) = Column(
+    Modifier.fillMaxSize().background(Red).safeDrawingPadding().padding(24.dp),
+    Arrangement.spacedBy(20.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+) {
+    val context = LocalContext.current
+    var left by remember { mutableStateOf(QuakeService.COUNTDOWN_MS / 1000) }
+    LaunchedEffect(sendsAt) {
+        while (true) {
+            left = ((sendsAt - android.os.SystemClock.elapsedRealtime() + 999) / 1000).coerceAtLeast(0)
+            delay(250)
+        }
+    }
+    Text(tr("Strong shaking. Are you OK?"), color = Color.White, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+    Text(digits(left), color = Color.White, fontSize = 88.sp, lineHeight = 92.sp, fontWeight = FontWeight.Black)
+    Text(tr("This phone sends an SOS when the time is up."), color = Color.White, fontSize = 18.sp, textAlign = TextAlign.Center)
+    Button({ QuakeService.imOk(context) }, Modifier.fillMaxWidth().height(110.dp), shape = RoundedCornerShape(20.dp), colors = ButtonDefaults.buttonColors(Color.White, Color.Black)) {
+        Text(tr("I'm OK"), fontSize = 28.sp, fontWeight = FontWeight.Black)
+    }
+    Button({ QuakeService.sendNow(context) }, Modifier.fillMaxWidth().height(80.dp), shape = RoundedCornerShape(20.dp), colors = ButtonDefaults.buttonColors(Color.Black, Color.White)) {
+        Text(tr("Send SOS now"), fontSize = 22.sp, fontWeight = FontWeight.Black)
+    }
+}
+
 /** Permissions are far easier to grant on a calm day than under rubble, so the home page asks early. */
 @Composable
 private fun Readiness() {
@@ -196,9 +281,78 @@ private fun Readiness() {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { ready = missingPermissions(context).isEmpty() }
     val prepare = rememberPrepare { ready = missingPermissions(context).isEmpty() }
     if (ready) {
-        Text("✓ This phone is set up", color = Green, fontWeight = FontWeight.Bold)
+        Text(tr("✓ This phone is set up"), color = Green, fontWeight = FontWeight.Bold)
+        val bluetooth = context.getSystemService(BluetoothManager::class.java)?.adapter
+        if (bluetooth?.isEnabled == true) Text(
+            if (bluetooth.hasLongRange()) tr("It also has long-range Bluetooth, which reaches further between phones that both have it.")
+            else tr("It has no long-range Bluetooth. The normal signal works with every phone."),
+            color = Muted,
+        )
     } else {
-        OutlinedButton(prepare, Modifier.fillMaxWidth()) { Text("Set up this phone now, before you need it") }
+        OutlinedButton(prepare, Modifier.fillMaxWidth()) { Text(tr("Set up this phone now, before you need it")) }
+    }
+}
+
+/** Phones kill apps to save battery. Each line disappears once its owner has allowed it. */
+@Composable
+private fun KeepRunning() {
+    val context = LocalContext.current
+    var round by remember { mutableStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { round++ }
+    val freely = remember(round) { KeepAlive.runsFreely(context) }
+    val autostart = remember(round) { KeepAlive.autostart(context) }
+    val xiaomi = remember { KeepAlive.xiaomiBatteryIntent(context) }
+    val saver = remember(round) { SaverService.isOn }
+    if (freely && autostart == true && saver) return
+    Card(colors = CardDefaults.cardColors()) {
+        Column(Modifier.padding(16.dp), Arrangement.spacedBy(6.dp)) {
+            Text(tr("Keep the SOS running for longer"), fontWeight = FontWeight.Bold)
+            if (!freely) {
+                Text(tr("Some phones stop apps to save battery, and that would end your SOS."), color = Muted)
+                Button({ context.open(KeepAlive.freelyIntent(context)) }) { Text(tr("Let it run in the background")) }
+            }
+            if (autostart != true) {
+                Text(tr("This phone also has an Autostart switch. Without it, SignalLink cannot come back after the phone stops it."), color = Amber)
+                Button({ context.open(KeepAlive.autostartIntent()) }) { Text(tr("Turn on Autostart")) }
+                if (xiaomi != null) OutlinedButton({ context.open(xiaomi) }) { Text(tr("Set battery to No restrictions")) }
+                if (autostart == null) TextButton({ KeepAlive.confirmAutostart(context); round++ }) { Text(tr("I've turned it on")) }
+            }
+            if (!saver) {
+                Text(tr("SignalLink can turn on the battery saver when your SOS starts. Turn on \"%s\" in the accessibility settings. If Android calls it a restricted setting, first allow it from the menu on SignalLink's App info page.", context.getString(R.string.saver_label)), color = Muted)
+                OutlinedButton({ context.open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text(tr("Open accessibility settings")) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Updates() {
+    val context = LocalContext.current
+    val state by Updater.state.collectAsState()
+    var automatic by remember { mutableStateOf(Updater.isAutomatic(context)) }
+    var allowed by remember { mutableStateOf(Updater.canInstall(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { allowed = Updater.canInstall(context) }
+    Card(colors = CardDefaults.cardColors()) {
+        Column(Modifier.padding(16.dp), Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Text(tr("Update automatically"), Modifier.weight(1f).padding(end = 12.dp), fontWeight = FontWeight.Bold)
+                Switch(automatic, { automatic = it; Updater.setAutomatic(context, it) })
+            }
+            Text(
+                tr("Version %s.", Updater.version(context)) + " " +
+                    if (automatic) tr("Checks GitHub once a day on Wi-Fi. Never updates during an SOS.") else tr("Updates are off. Everything else works as before."),
+                color = Muted,
+            )
+            state.message?.let { Text(it) }
+            val ready = state.ready
+            when {
+                state.busy -> Unit
+                ready != null && Updater.sosActive(context) -> Text(tr("Version %s is ready. Stop your SOS before you update.", ready), color = Amber)
+                ready != null -> Button({ Updater.install(context) }) { Text(tr("Install version %s", ready)) }
+                else -> TextButton({ Updater.check(context) }) { Text(tr("Check now")) }
+            }
+            if (automatic && !allowed) TextButton({ context.open(Updater.permissionIntent(context)) }) { Text(tr("Let updates install by themselves")) }
+        }
     }
 }
 
@@ -219,18 +373,18 @@ private fun SosScreen(onBack: () -> Unit) = Page {
         if (state.active) SosService.start(context)
     }
 
-    TextButton(onBack) { Text("← Back") }
+    TextButton(onBack) { Text(tr("← Back")) }
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
         Button(
             { if (state.active) confirmStop = true else start() },
             Modifier.size(200.dp), shape = CircleShape,
             colors = if (state.active) ButtonDefaults.buttonColors(Color.White, Red) else ButtonDefaults.buttonColors(Red, Color.White),
-        ) { Text(if (state.active) "STOP" else "SOS", fontSize = 44.sp, fontWeight = FontWeight.Black) }
+        ) { Text(if (state.active) tr("STOP") else "SOS", fontSize = 44.sp, fontWeight = FontWeight.Black) }
         Text(
             when {
-                state.broadcasting -> "Your SOS is on the air"
-                state.active -> "Your SOS is NOT being sent"
-                else -> "Tap to start your SOS"
+                state.broadcasting -> tr("Your SOS is on the air")
+                state.active -> tr("Your SOS is NOT being sent")
+                else -> tr("Tap to start your SOS")
             },
             fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
             color = when {
@@ -241,74 +395,128 @@ private fun SosScreen(onBack: () -> Unit) = Page {
         )
     }
     state.problem?.let { Problem(it, if (state.active) fix else null) }
+    EmergencyCall()
+
+    if (state.active && state.automatic) Card(colors = CardDefaults.cardColors(Color(0xFF451A1A))) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(8.dp)) {
+            Text(tr("Your phone started this SOS after strong shaking"), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button({ SosService.stop(context) }, colors = ButtonDefaults.buttonColors(Color.White, Color.Black)) { Text(tr("I'm OK, stop it")) }
+                Button({ SosService.start(context) }, colors = ButtonDefaults.buttonColors(Red, Color.White)) { Text(tr("I need help")) }
+            }
+        }
+    }
 
     if (state.active) {
         if (state.broadcasting) {
             if (mesh.echoAt != null) Card(colors = CardDefaults.cardColors(Color(0xFF14532D))) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(4.dp)) {
-                    Text("Another phone picked up your SOS", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("It is passing it on to phones further away. Keep your SOS on, and make noise when you hear people.")
+                    Text(tr("Another phone picked up your SOS"), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(tr("It is passing it on to phones further away. Keep your SOS on, and make noise when you hear people."))
                 }
             }
             Text(
-                "It keeps going with the screen off. Lock the phone to save battery." +
-                    if (mesh.echoAt == null && mesh.scanning) " This screen will say so if another phone passes your SOS on." else "",
+                tr("It keeps going with the screen off. Lock the phone to save battery.") +
+                    if (mesh.echoAt == null && mesh.scanning) " " + tr("This screen will say so if another phone passes your SOS on.") else "",
                 color = Muted,
             )
+            if (state.longRange) Text(tr("Also going out on long range, for phones that can hear it."), color = Muted)
+            when (mesh.wifi) {
+                WifiState.READY -> Text(tr("Every 15 minutes it also calls out over Wi-Fi, which may reach further."), color = Muted)
+                WifiState.OFF -> {
+                    Text(tr("Turn on Wi-Fi if you can. You don't need a network: your SOS then also calls out over Wi-Fi every 15 minutes, which may reach further."), color = Amber)
+                    OutlinedButton({ context.open(Intent(if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS)) }) { Text(tr("Turn on Wi-Fi")) }
+                }
+                WifiState.UNSUPPORTED -> Unit
+            }
+            var round by remember { mutableStateOf(0) }
+            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { round++ }
+            if (remember(round) { SaverService.worthIt(context) }) {
+                Text(tr("Turn on the battery saver, so your SOS lasts longer. Don't use an ultra or extreme mode: it can stop SignalLink."), color = Amber)
+                OutlinedButton({ context.open(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)) }) { Text(tr("Turn on battery saver")) }
+            }
             // Sending works without listening, so this is advice and not an alarm.
-            if (mesh.problem?.startsWith("Location is off") == true) {
-                Text("Turn on Location if you can. Then this phone can tell you when another phone picks up your SOS, and rescuers can sound its siren.", color = Amber)
-                OutlinedButton({ context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) { Text("Turn on location") }
+            if (mesh.problem?.let(::isLocationOff) == true) {
+                Text(tr("Turn on Location if you can. Then this phone can tell you when another phone picks up your SOS, and rescuers can sound its siren."), color = Amber)
+                OutlinedButton({ context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) { Text(tr("Turn on location")) }
             }
         }
-        if (state.rung) Text("A rescuer nearby is making your phone sound. Knock or call out now.", color = Green, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        if (state.rung) Text(tr("A rescuer nearby is making your phone sound. Knock or call out now."), color = Green, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         val location = state.location
         Text(
-            if (location == null) "Location: still searching. Your SOS works without it: rescuers follow the signal."
-            else "Location: ${coordinates(location.latitude, location.longitude)}, within ${location.accuracy.toInt()} m",
+            if (location == null) tr("Location: still searching. Your SOS works without it: rescuers follow the signal.")
+            else tr("Location: %s, within %s m", coordinates(location.latitude, location.longitude), location.accuracy.toInt()),
             color = Muted,
         )
         Button(
             { SosService.toggleSiren(context) }, Modifier.fillMaxWidth().height(60.dp),
             colors = ButtonDefaults.buttonColors(Amber, Color.Black),
-        ) { Text(if (state.siren) "Turn siren off" else "Sound the siren", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-        Text("The siren uses a lot of battery. Turn it on when you hear people nearby." + if (mesh.scanning) " Rescuers in range can also turn it on for you." else "", color = Muted)
-        Card(colors = CardDefaults.cardColors()) {
-            Column(Modifier.padding(16.dp), Arrangement.spacedBy(6.dp)) {
-                Text("If you are trapped", fontWeight = FontWeight.Bold)
-                Text("• Cover your nose and mouth with cloth.")
-                Text("• Move as little as you can, so you don't stir up dust.")
-                Text("• Knock on a pipe or wall. It carries further than your voice.")
-                Text("• Use a whistle if you have one. Shout only as a last resort.")
-                Text("• Do not light a match or lighter. There may be gas.")
+        ) { Text(if (state.siren) tr("Turn siren off") else tr("Sound the siren"), fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+        Text(tr("The siren uses a lot of battery. Turn it on when you hear people nearby.") + if (mesh.scanning) " " + tr("Rescuers in range can also turn it on for you.") else "", color = Muted)
+        if (profile.flood.isNotEmpty()) FloodAdvice()
+        if (profile.flood.isEmpty() || profile.trapped) Card(colors = CardDefaults.cardColors()) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(6.dp)) {
+                Text(tr("If you are trapped"), fontWeight = FontWeight.Bold)
+                Text(tr("• Cover your nose and mouth with cloth."))
+                Text(tr("• Move as little as you can, so you don't stir up dust."))
+                Text(tr("• Knock on a pipe or wall. It carries further than your voice."))
+                Text(tr("• Use a whistle if you have one. Shout only as a last resort."))
+                Text(tr("• Do not light a match or lighter. There may be gas."))
             }
         }
     }
 
-    Text("Tell rescuers (optional)", fontWeight = FontWeight.Bold)
+    Text(tr("Tell rescuers (optional)"), fontWeight = FontWeight.Bold)
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        FilterChip(profile.trapped, { change(profile.copy(trapped = !profile.trapped)) }, { Text("Trapped", Modifier.padding(8.dp)) })
-        FilterChip(profile.injured, { change(profile.copy(injured = !profile.injured)) }, { Text("Injured", Modifier.padding(8.dp)) })
+        FilterChip(profile.trapped, { change(profile.copy(trapped = !profile.trapped)) }, { Text(tr("Trapped"), Modifier.padding(8.dp)) })
+        FilterChip(profile.injured, { change(profile.copy(injured = !profile.injured)) }, { Text(tr("Injured"), Modifier.padding(8.dp)) })
     }
+    Text(tr("Flood or cyclone"), color = Muted)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Flood.entries.forEach {
+            FilterChip(it in profile.flood, { change(profile.copy(flood = if (it in profile.flood) profile.flood - it else profile.flood + it)) }, { Text(it.label, Modifier.padding(8.dp)) })
+        }
+    }
+    if (!state.active && profile.flood.isNotEmpty()) FloodAdvice()
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("People here")
+        Text(tr("People here"))
         OutlinedButton({ change(profile.copy(people = (profile.people - 1).coerceAtLeast(1))) }) { Text("−") }
-        Text("${profile.people}", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(digits(profile.people), fontSize = 20.sp, fontWeight = FontWeight.Bold)
         OutlinedButton({ change(profile.copy(people = (profile.people + 1).coerceAtMost(254))) }) { Text("+") }
     }
     OutlinedTextField(
         profile.name, { change(profile.copy(name = Beacon.fitName(it.trimStart()))) },
-        Modifier.fillMaxWidth(), label = { Text("Short name") }, singleLine = true,
-        supportingText = { Text("Anyone nearby can read this and your location while the SOS is on.") },
+        Modifier.fillMaxWidth(), label = { Text(tr("Short name")) }, singleLine = true,
+        supportingText = { Text(tr("Anyone nearby can read this and your location while the SOS is on.")) },
+    )
+    OutlinedTextField(
+        profile.medical, { change(profile.copy(medical = it.take(200))) },
+        Modifier.fillMaxWidth(), label = { Text(tr("Medical card")) },
+        placeholder = { Text(tr("Blood group, allergies, medicines, whom to call")) },
+        supportingText = { Text(tr("Stays on this phone. During an SOS, helpers can read it on your lock screen.")) },
     )
 
     if (confirmStop) AlertDialog(
         onDismissRequest = { confirmStop = false },
-        title = { Text("Stop your SOS?") },
-        text = { Text("Rescuers will no longer be able to find this phone.") },
-        confirmButton = { TextButton({ confirmStop = false; SosService.stop(context) }) { Text("Stop SOS", color = Colors.error) } },
-        dismissButton = { TextButton({ confirmStop = false }) { Text("Keep it on") } },
+        title = { Text(tr("Stop your SOS?")) },
+        text = { Text(tr("Rescuers will no longer be able to find this phone.")) },
+        confirmButton = { TextButton({ confirmStop = false; SosService.stop(context) }) { Text(tr("Stop SOS"), color = Colors.error) } },
+        dismissButton = { TextButton({ confirmStop = false }) { Text(tr("Keep it on")) } },
     )
+}
+
+/** From https://www.ready.gov/floods and https://www.ready.gov/hurricanes. */
+@Composable
+private fun FloodAdvice() = Card(colors = CardDefaults.cardColors()) {
+    Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(6.dp)) {
+        Text(tr("In a flood or cyclone"), fontWeight = FontWeight.Bold)
+        Text(tr("• Go to the highest floor. Climb onto the roof only if you must, and signal for help there."))
+        Text(tr("• Do not climb into a closed attic. Rising water can trap you there."))
+        Text(tr("• Do not walk, swim or drive through flood water."))
+        Text(tr("• Do not touch electrical things that are wet, or while you stand in water."))
+        Text(tr("• In strong wind, stay in a cyclone shelter or an inner room."))
+        Text(tr("• Keep this phone dry and above the water. Its signal hardly gets through water."))
+    }
 }
 
 // -------------------------------------------------------------------- search
@@ -339,27 +547,27 @@ private fun SearchScreen(onBack: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                TextButton(onBack) { Text("← Back") }
-                if (state.found.isNotEmpty()) TextButton({ context.shareList(state.found) }) { Text("Share list") }
+                TextButton(onBack) { Text(tr("← Back")) }
+                if (state.found.isNotEmpty()) TextButton({ context.shareList(state.found) }) { Text(tr("Share list")) }
             }
             Text(
                 when (state.found.size) {
-                    0 -> "Nobody found yet"
-                    1 -> "1 phone found"
-                    else -> "${state.found.size} phones found"
+                    0 -> tr("Nobody found yet")
+                    1 -> tr("1 phone found")
+                    else -> tr("%s phones found", state.found.size)
                 },
                 fontSize = 26.sp, fontWeight = FontWeight.Black,
             )
             val mesh = state.mesh
-            Text(if (mesh.scanning) "Listening. Keep this screen open and walk slowly." else "Not listening", color = if (mesh.scanning) Green else Amber)
+            Text(if (mesh.scanning) if (mesh.longRange) tr("Listening, also on long range. Keep this screen open and walk slowly.") else tr("Listening. Keep this screen open and walk slowly.") else tr("Not listening"), color = if (mesh.scanning) Green else Amber)
             if (mesh.scanning) Text(
-                mesh.quietBecause ?: if (mesh.passingOn > 0) "Also passing on ${mesh.passingOn} SOS to phones further away." else "This phone also passes on any SOS it hears.",
+                mesh.quietBecause ?: if (mesh.passingOn > 0) tr("Also passing on %s SOS to phones further away.", mesh.passingOn) else tr("This phone also passes on any SOS it hears."),
                 color = if (mesh.quietBecause == null) Muted else Amber,
             )
         }
         state.mesh.problem?.let { item { Problem(it, prepare) } }
         if (state.found.isEmpty()) item {
-            Text("An empty list does not mean nobody is here. Their phone may be off, out of range, or without SignalLink.", color = Muted)
+            Text(tr("An empty list does not mean nobody is here. Their phone may be off, out of range, or without SignalLink."), color = Muted)
         }
         items(state.found, key = { it.beacon.id }) { PersonCard(it, state.now) { selected = it.beacon.id } }
         item { Box(Modifier.height(20.dp)) }
@@ -374,6 +582,7 @@ private fun PersonCard(person: Found, now: Long, onClick: () -> Unit) = Card(onC
             Text(heardAgo(person.secondsSince(now)), color = Muted)
         }
         person.needs()?.let { Text(it, color = Amber, fontWeight = FontWeight.Bold) }
+        if (person.beacon.automatic) Text(BY_ITSELF, color = Muted)
         if (person.inRange(now)) StrengthBar(person, now) else Text(person.via(), color = Muted)
     }
 }
@@ -385,57 +594,59 @@ private fun PersonScreen(person: Found, state: RescueState, onBack: () -> Unit) 
     val seconds = person.secondsSince(state.now)
     val inRange = person.inRange(state.now)
     val signal = person.signal
-    TextButton(onBack) { Text("← All phones") }
+    TextButton(onBack) { Text(tr("← All phones")) }
     Text(person.title(), fontSize = 28.sp, fontWeight = FontWeight.Black)
     person.needs()?.let { Text(it, color = Amber, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+    if (beacon.automatic) Text(BY_ITSELF + " " + tr("Nobody has confirmed it."), color = Amber)
 
     Text(
         when {
             inRange -> signal!!.band.label
-            person.hops > 0 -> "Too far away to hear directly"
-            else -> "Signal lost. Go back to where you last had it."
+            person.hops > 0 || person.wifi -> tr("Too far away to hear directly")
+            else -> tr("Signal lost. Go back to where you last had it.")
         },
         fontSize = 24.sp, fontWeight = FontWeight.Bold, color = if (inRange) Green else Amber,
     )
     if (inRange) {
         StrengthBar(person, state.now)
-        Text("${signal!!.trend.label} (${signal.quick.toInt()} dBm)", fontSize = 20.sp)
-        Text("Walk a few steps, wait three seconds, and keep going the way that makes it stronger.", color = Muted)
+        Text(signal!!.trend.label + " (${signal.quick.toInt()} dBm)", fontSize = 20.sp)
+        if (person.longRange) Text(tr("Only their long-range signal reaches you, so they may be further away than usual."), color = Amber)
+        Text(tr("Walk a few steps, wait three seconds, and keep going the way that makes it stronger."), color = Muted)
         if (beacon.listening) {
             val ringing = state.mesh.ringing == beacon.id
             Button(
                 { Mesh.get(context).ring(beacon.id) }, Modifier.fillMaxWidth().height(60.dp), enabled = !ringing,
                 colors = ButtonDefaults.buttonColors(Amber, Color.Black),
-            ) { Text(if (ringing) "Asking their phone…" else "Make their phone sound", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            ) { Text(if (ringing) tr("Asking their phone…") else tr("Make their phone sound"), fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             Text(
-                if (ringing) "It can take 10 seconds. Ask everyone to be quiet, and listen for beeps, knocking or voices."
-                else "Works even if they cannot answer. Ask everyone to be quiet first.",
+                if (ringing) tr("It can take 10 seconds. Ask everyone to be quiet, and listen for beeps, knocking or voices.")
+                else tr("Works even if they cannot answer. Ask everyone to be quiet first."),
                 color = Muted,
             )
         }
     } else {
         Text(person.via(), fontSize = 18.sp)
-        Text("Heard ${heardAgo(seconds)}", color = Muted)
-        if (person.hops > 0) Text("Go towards the position below. The signal bar appears once you are in range.", color = Muted)
+        Text(tr("Heard %s", heardAgo(seconds)), color = Muted)
+        if (person.hops > 0 || person.wifi) Text(tr("Go towards the position below. The signal bar appears once you are in range."), color = Muted)
     }
 
     val latitude = beacon.latitude
     val longitude = beacon.longitude
     if (latitude != null && longitude != null) {
-        Text("Position they sent", fontWeight = FontWeight.Bold)
-        val accuracy = beacon.details?.accuracyMeters?.let { if (it == 254) "more than 250 m off is possible" else "within $it m" }
-        val age = beacon.details?.fixAgeMinutes?.let { "measured ${if (it == 254) "over 4 hours" else "$it min"} ago" }
+        Text(tr("Position they sent"), fontWeight = FontWeight.Bold)
+        val accuracy = beacon.details?.accuracyMeters?.let { if (it == 254) tr("more than 250 m off is possible") else tr("within %s m", it) }
+        val age = beacon.details?.fixAgeMinutes?.let { if (it == 254) tr("measured over 4 hours ago") else tr("measured %s min ago", it) }
         PlaceDetails(latitude, longitude, listOfNotNull(accuracy, age).joinToString(", "), state)
-        Text("Trust the signal strength over the map: GPS is often wrong inside buildings.", color = Muted)
+        Text(tr("Trust the signal strength over the map: GPS is often wrong inside buildings."), color = Muted)
     } else if (person.near != null && !inRange) {
-        Text("They could not send a position", fontWeight = FontWeight.Bold)
-        Text("A phone that heard them was here, so they are probably within about ${person.near.accuracyMeters} m:")
+        Text(tr("They could not send a position"), fontWeight = FontWeight.Bold)
+        Text(tr("A phone that heard them was here, so they are probably within about %s m:", person.near.accuracyMeters))
         PlaceDetails(person.near.latitude, person.near.longitude, "", state)
     } else {
-        Text(if (inRange) "They have not sent a position. Follow the signal strength." else "They have not sent a position.", color = Muted)
+        Text(if (inRange) tr("They have not sent a position. Follow the signal strength.") else tr("They have not sent a position."), color = Muted)
     }
     beacon.details?.batteryPercent?.let {
-        Text("Their battery: $it%", color = if (it <= 15) Colors.error else Color.White, fontWeight = FontWeight.Bold)
+        Text(tr("Their battery: %s%", it), color = if (it <= 15) Colors.error else Color.White, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -447,12 +658,12 @@ private fun PlaceDetails(latitude: Double, longitude: Double, note: String, stat
     state.myLocation?.let { me ->
         val result = FloatArray(2)
         android.location.Location.distanceBetween(me.latitude, me.longitude, latitude, longitude, result)
-        Text("About ${result[0].toInt()} m ${compass(result[1])} of you, by GPS")
+        Text(tr("About %s m %s of you, by GPS", result[0].toInt(), compass(result[1])))
     }
     Button({
         val point = String.format(Locale.US, "%.6f,%.6f", latitude, longitude)
         context.open(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$point?q=$point")))
-    }, Modifier.fillMaxWidth()) { Text("Open in a map app") }
+    }, Modifier.fillMaxWidth()) { Text(tr("Open in a map app")) }
 }
 
 @Composable
@@ -465,6 +676,8 @@ private fun StrengthBar(person: Found, now: Long) {
 }
 
 // -------------------------------------------------------------------- shared pieces
+
+private val BY_ITSELF get() = tr("Their phone started this SOS by itself after strong shaking.")
 
 @Composable
 private fun Page(content: @Composable ColumnScope.() -> Unit) = Column(
@@ -481,14 +694,14 @@ private fun Problem(message: String, onFix: (() -> Unit)?) {
     ) {
         Text(message, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (message.startsWith("Location is off")) {
-                Button({ context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) { Text("Turn on location") }
+            if (isLocationOff(message)) {
+                Button({ context.open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) { Text(tr("Turn on location")) }
             } else {
-                if (onFix != null) Button(onFix) { Text("Fix this") }
+                if (onFix != null) Button(onFix) { Text(tr("Fix this")) }
                 // Android stops showing the permission question after two refusals; settings is then the only way.
                 TextButton({
                     context.open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-                }) { Text("App settings") }
+                }) { Text(tr("App settings")) }
             }
         }
     }
@@ -523,6 +736,8 @@ private fun missingPermissions(context: Context): List<String> = buildList {
         add(Manifest.permission.ACCESS_FINE_LOCATION)
         add(Manifest.permission.ACCESS_COARSE_LOCATION)
     }
+    // In the same group as Bluetooth, so Android asks only once.
+    if (!hasWifiPermission(context) && Build.VERSION.SDK_INT >= 33) add(Manifest.permission.NEARBY_WIFI_DEVICES)
     if (Build.VERSION.SDK_INT >= 33 &&
         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
     ) add(Manifest.permission.POST_NOTIFICATIONS)
@@ -531,48 +746,49 @@ private fun missingPermissions(context: Context): List<String> = buildList {
 private fun Context.open(intent: Intent) = try {
     startActivity(intent)
 } catch (_: ActivityNotFoundException) {
-    android.widget.Toast.makeText(this, "No app on this phone can open that.", android.widget.Toast.LENGTH_LONG).show()
+    android.widget.Toast.makeText(this, tr("No app on this phone can open that."), android.widget.Toast.LENGTH_LONG).show()
 }
 
 private fun Context.shareList(found: List<Found>) {
     val now = android.os.SystemClock.elapsedRealtime()
-    val text = found.joinToString("\n\n", prefix = "SignalLink: ${found.size} found\n\n") { person ->
+    val text = found.joinToString("\n\n", prefix = tr("SignalLink: %s found", found.size) + "\n\n") { person ->
         val b = person.beacon
         listOfNotNull(
             person.title(), person.needs(),
             when {
-                b.hasLocation -> coordinates(b.latitude!!, b.longitude!!) + (b.details?.accuracyMeters?.let { " (within $it m)" } ?: "")
-                person.near != null -> "No position sent. Heard by a phone near " + coordinates(person.near.latitude, person.near.longitude)
-                else -> "No position sent"
+                b.hasLocation -> coordinates(b.latitude!!, b.longitude!!) + (b.details?.accuracyMeters?.let { " (" + tr("within %s m", it) + ")" } ?: "")
+                person.near != null -> tr("No position sent. Heard by a phone near %s", coordinates(person.near.latitude, person.near.longitude))
+                else -> tr("No position sent")
             },
-            person.via().takeIf { person.hops > 0 },
-            b.details?.batteryPercent?.let { "Battery $it%" },
-            "Heard ${heardAgo(person.secondsSince(now))}",
+            person.via().takeIf { person.hops > 0 || person.wifi },
+            b.details?.batteryPercent?.let { tr("Battery %s%", it) },
+            tr("Heard %s", heardAgo(person.secondsSince(now))),
         ).joinToString("\n")
     }
     open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
 }
 
-private fun Found.title() = beacon.details?.name?.ifEmpty { null } ?: String.format(Locale.US, "Phone %04X", beacon.id and 0xFFFF)
+private fun Found.title() = beacon.details?.name?.ifEmpty { null } ?: tr("Phone %s", String.format(Locale.US, "%04X", beacon.id and 0xFFFF))
 
 private fun Found.needs(): String? = listOfNotNull(
-    "Trapped".takeIf { beacon.trapped },
-    "Injured".takeIf { beacon.injured },
-    beacon.details?.people?.takeIf { it > 1 }?.let { "$it people" },
+    tr("Trapped").takeIf { beacon.trapped },
+    tr("Injured").takeIf { beacon.injured },
+    *beacon.details?.flood.orEmpty().sorted().map { it.label }.toTypedArray(),
+    beacon.details?.people?.takeIf { it > 1 }?.let { tr("%s people", it) },
 ).joinToString(" · ").ifEmpty { null }
 
 private fun Found.via() = when (hops) {
-    0 -> "Signal lost"
-    1 -> "Passed on by 1 phone"
-    Relay.MAX_HOPS -> "Passed on by $hops phones or more"
-    else -> "Passed on by $hops phones"
+    0 -> if (wifi) tr("Their phone called out over Wi-Fi") else tr("Signal lost")
+    1 -> tr("Passed on by 1 phone")
+    Relay.MAX_HOPS -> tr("Passed on by %s phones or more", hops)
+    else -> tr("Passed on by %s phones", hops)
 }
 
 private fun heardAgo(seconds: Long) = when {
-    seconds < 5 -> "now"
-    seconds < 60 -> "$seconds s ago"
-    seconds < 3600 -> "${seconds / 60} min ago"
-    else -> "${seconds / 3600} h ago"
+    seconds < 5 -> tr("now")
+    seconds < 60 -> tr("%s s ago", seconds)
+    seconds < 3600 -> tr("%s min ago", seconds / 60)
+    else -> tr("%s h ago", seconds / 3600)
 }
 
 private fun coordinates(latitude: Double, longitude: Double) = String.format(Locale.US, "%.5f, %.5f", latitude, longitude)

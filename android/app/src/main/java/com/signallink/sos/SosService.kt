@@ -45,17 +45,22 @@ data class Profile(
     val people: Int = 1,
     val trapped: Boolean = false,
     val injured: Boolean = false,
+    /** Blood group, allergies, whom to call. Never sent; shown on the lock screen during an SOS. */
+    val medical: String = "",
+    val flood: Set<Flood> = emptySet(),
 ) {
     fun save(context: Context) = prefs(context).edit {
         putString("name", name)
         putInt("people", people)
         putBoolean("trapped", trapped)
         putBoolean("injured", injured)
+        putString("medical", medical)
+        putInt("flood", Flood.bits(flood))
     }
 
     companion object {
         fun load(context: Context) = prefs(context).run {
-            Profile(getString("name", "")!!, getInt("people", 1), getBoolean("trapped", false), getBoolean("injured", false))
+            Profile(getString("name", "")!!, getInt("people", 1), getBoolean("trapped", false), getBoolean("injured", false), getString("medical", "")!!, Flood.of(getInt("flood", 0)))
         }
     }
 }
@@ -71,6 +76,10 @@ data class SosState(
     val siren: Boolean = false,
     /** A rescuer in range is making this phone sound. */
     val rung: Boolean = false,
+    /** Also on the air on long range, which not every phone can do. */
+    val longRange: Boolean = false,
+    /** The phone started it by itself after strong shaking, and nobody has confirmed it. */
+    val automatic: Boolean = false,
 )
 
 /**
@@ -87,6 +96,7 @@ class SosService : Service() {
     private var running = false
     private var advertising: AdvertisingSet? = null
     private var advertiseCallback: AdvertisingSetCallback? = null
+    private val longRange = LongRangeSender({ adapter }, ::longRangeChanged)
 
     private val adapter: BluetoothAdapter?
         get() = getSystemService(BluetoothManager::class.java)?.adapter
@@ -121,20 +131,38 @@ class SosService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // A null intent means Android killed and restarted us: carry on only if the SOS was active.
-        val wanted = intent?.action == ACTION_START || prefs(this).getBoolean("active", false)
+        val action = intent?.action
+        val wanted = action == ACTION_START || action == ACTION_AUTOMATIC || prefs(this).getBoolean("active", false)
         if (!wanted || !enterForeground()) {
             if (!wanted) stopSelf()
             return START_NOT_STICKY
         }
-        if (!running) begin()
-        when (intent?.action) {
+        // Whoever presses SOS, or changes what it says, is there and needs it.
+        if (action == ACTION_START || (action == ACTION_AUTOMATIC && !running)) prefs(this).edit { putBoolean("automatic", action == ACTION_AUTOMATIC) }
+        // What someone ticked for an earlier SOS may be wrong now, and nobody was there to check.
+        if (action == ACTION_AUTOMATIC && !running) Profile.load(this).copy(trapped = false, injured = false, flood = emptySet()).save(this)
+        if (!running) {
+            val fresh = !prefs(this).getBoolean("active", false)
+            begin()
+            // Give the SOS a moment to get on the air first.
+            if (fresh) main.postDelayed({ SaverService.saveBattery(lock = action == ACTION_AUTOMATIC) }, SAVER_MS)
+        }
+        mutableState.value = mutableState.value.copy(automatic = prefs(this).getBoolean("automatic", false))
+        when (action) {
             ACTION_SIREN -> setSiren(!mutableState.value.siren)
             ACTION_REFRESH -> {
-                searchForLocation()
+                // Someone trapped does not move, so a good position is only checked once an hour.
+                val known = mutableState.value.location
+                if (known == null || known.accuracy > GOOD_FIX_M || known.ageMinutes() >= 55) searchForLocation()
+                if (advertiseCallback != null && sparing != lowBattery()) {
+                    stopAdvertising()
+                    startAdvertising()
+                }
                 mesh.wake()
             }
         }
         updatePacket()
+        notifyState()
         scheduleRefresh()
         return START_STICKY
     }
@@ -155,6 +183,7 @@ class SosService : Service() {
         // Listening comes second and may fail without harm: the SOS itself does not depend on it.
         mesh.onListeningChanged = ::updatePacket
         mesh.onRing = ::rung
+        mesh.myBeacon = ::currentBeacon
         mesh.startSos(beaconId)
     }
 
@@ -182,10 +211,10 @@ class SosService : Service() {
         if (advertiser == null) {
             fail(
                 when {
-                    bluetooth == null -> "This phone has no Bluetooth, so it cannot send an SOS."
-                    !hasBluetoothPermission(this) -> "SignalLink needs the Nearby devices permission to send an SOS."
-                    !bluetooth.isEnabled -> "Bluetooth is off. Turn it on to send your SOS."
-                    else -> "This phone's Bluetooth cannot broadcast. Use the siren."
+                    bluetooth == null -> tr("This phone has no Bluetooth, so it cannot send an SOS.")
+                    !hasBluetoothPermission(this) -> tr("SignalLink needs the Nearby devices permission to send an SOS.")
+                    !bluetooth.isEnabled -> tr("Bluetooth is off. Turn it on to send your SOS.")
+                    else -> tr("This phone's Bluetooth cannot broadcast. Use the siren.")
                 }
             )
             return
@@ -201,17 +230,20 @@ class SosService : Service() {
                 } else {
                     advertiseCallback = null
                     mesh.giveWay()
-                    fail("Bluetooth could not start the SOS (error $status). Trying again. If this stays, turn Bluetooth off and on.")
+                    longRange.giveWay()
+                    fail(tr("Bluetooth could not start the SOS (error %s). Trying again. If this stays, turn Bluetooth off and on.", status))
                     main.postDelayed({ startAdvertising() }, RETRY_MS)
                 }
             }
         }
         advertiseCallback = callback
+        sparing = lowBattery()
         val parameters = AdvertisingSetParameters.Builder()
             .setLegacyMode(true) // receivable by every phone with Bluetooth LE
             .setConnectable(false)
             .setScannable(true)
-            .setInterval(AdvertisingSetParameters.INTERVAL_MEDIUM) // 4 per second
+            // 4 per second, or 1 when the battery is low. A phone nearby still hears that within seconds.
+            .setInterval(if (sparing) AdvertisingSetParameters.INTERVAL_HIGH else AdvertisingSetParameters.INTERVAL_MEDIUM)
             .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
             .build()
         val beacon = currentBeacon()
@@ -219,15 +251,27 @@ class SosService : Service() {
             advertiser.startAdvertisingSet(parameters, mainData(beacon), detailsData(beacon), null, null, callback)
         } catch (e: RuntimeException) { // some phones throw instead of reporting a status
             advertiseCallback = null
-            fail("This phone refused to broadcast (${e.message}). Use the siren.")
+            fail(tr("This phone refused to broadcast (%s). Use the siren.", e.message))
         }
     }
 
+    /** It has no say in whether the SOS is on the air. If it failed, it is tried again later. */
+    private fun longRangeChanged() {
+        mutableState.value = mutableState.value.copy(longRange = longRange.onAir)
+        if (!longRange.onAir) main.postDelayed(::updatePacket, LONG_RETRY_MS)
+    }
+
+    private var sparing = false
+    private fun lowBattery() = getSystemService(BatteryManager::class.java).run {
+        !isCharging && getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) in 0 until 30
+    }
+
     private fun stopAdvertising() {
+        longRange.stop()
         val callback = advertiseCallback ?: return
         advertiseCallback = null
         advertising = null
-        mutableState.value = mutableState.value.copy(broadcasting = false)
+        mutableState.value = mutableState.value.copy(broadcasting = false, longRange = false)
         try {
             adapter?.bluetoothLeAdvertiser?.stopAdvertisingSet(callback)
         } catch (_: RuntimeException) {
@@ -236,7 +280,7 @@ class SosService : Service() {
     }
 
     private fun fail(message: String) {
-        mutableState.value = mutableState.value.copy(broadcasting = false, problem = message)
+        mutableState.value = mutableState.value.copy(broadcasting = false, longRange = false, problem = message)
         notifyState()
     }
 
@@ -245,10 +289,13 @@ class SosService : Service() {
         val beacon = currentBeacon()
         set.setAdvertisingData(mainData(beacon))
         set.setScanResponseData(detailsData(beacon))
+        longRange.send(Mesh.service(mainBlock(beacon), detailsBlock(beacon)))
     }
 
-    private fun mainData(beacon: Beacon) = Mesh.service(Beacon.MAIN_UUID, beacon.encodeMain())
-    private fun detailsData(beacon: Beacon) = Mesh.service(Beacon.DETAILS_UUID, Beacon.encodeDetails(beacon.details!!))
+    private fun mainBlock(beacon: Beacon) = Beacon.MAIN_UUID to beacon.encodeMain()
+    private fun detailsBlock(beacon: Beacon) = Beacon.DETAILS_UUID to Beacon.encodeDetails(beacon.details!!)
+    private fun mainData(beacon: Beacon) = Mesh.service(mainBlock(beacon))
+    private fun detailsData(beacon: Beacon) = Mesh.service(detailsBlock(beacon))
 
     private fun currentBeacon(): Beacon {
         val profile = Profile.load(this)
@@ -266,8 +313,10 @@ class SosService : Service() {
                 accuracyMeters = location?.takeIf { it.hasAccuracy() }?.accuracy?.toInt(),
                 fixAgeMinutes = location?.ageMinutes(),
                 name = profile.name,
+                flood = profile.flood,
             ),
             listening = mesh.state.value.scanning,
+            automatic = mutableState.value.automatic,
         )
     }
 
@@ -307,9 +356,12 @@ class SosService : Service() {
     // ---------------------------------------------------------------- upkeep
 
     /** Refreshes position, its age and the battery level. An alarm also fires while the phone sleeps. */
-    private fun scheduleRefresh() = getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
-        AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + REFRESH_MS, refreshIntent(),
-    )
+    private fun scheduleRefresh() {
+        KeepAlive.alarm(this, REFRESH_MS, refreshIntent())
+        KeepAlive.beat(this)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) = KeepAlive.swipedAway(this)
 
     private fun refreshIntent() = PendingIntent.getForegroundService(
         this, 1, Intent(this, SosService::class.java).setAction(ACTION_REFRESH), PendingIntent.FLAG_IMMUTABLE,
@@ -346,7 +398,7 @@ class SosService : Service() {
 
     private fun enterForeground(): Boolean {
         val refused = goForeground(this, NOTIFICATION_ID, notification()) ?: return true
-        mutableState.value = SosState(problem = "Android blocked the SOS from starting: $refused")
+        mutableState.value = SosState(problem = tr("Android blocked the SOS from starting: %s", refused))
         stopSelf()
         return false
     }
@@ -357,14 +409,20 @@ class SosService : Service() {
 
     private fun notification(): Notification {
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "SOS status", NotificationManager.IMPORTANCE_DEFAULT))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, tr("SOS status"), NotificationManager.IMPORTANCE_DEFAULT))
         val state = mutableState.value
+        val status = if (state.rung) tr("A rescuer nearby is making this phone sound.") else state.problem ?: if (state.automatic) tr("Started by itself after strong shaking. Open the app to stop it.") else if (state.broadcasting) tr("Phones nearby with SignalLink can find you.") else tr("Starting…")
+        // In one notice, because Android bundles several and cuts their text short.
+        val medical = Profile.load(this).medical.trim()
+        val text = if (medical.isEmpty() || state.rung || state.problem != null) status else tr("Medical card: %s", medical) + "\n" + status
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_sos)
-            .setContentTitle(if (state.broadcasting) "SOS is broadcasting" else "SOS is not being sent")
-            .setContentText(if (state.rung) "A rescuer nearby is making this phone sound." else state.problem ?: if (state.broadcasting) "Phones nearby with SignalLink can find you." else "Starting…")
+            .setContentTitle(if (state.broadcasting) tr("SOS is broadcasting") else tr("SOS is not being sent"))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(
                 PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             )
@@ -373,20 +431,26 @@ class SosService : Service() {
 
     companion object {
         private const val ACTION_START = "start"
+        private const val ACTION_AUTOMATIC = "automatic"
         private const val ACTION_SIREN = "siren"
         private const val ACTION_REFRESH = "refresh"
         private const val CHANNEL = "sos"
         private const val NOTIFICATION_ID = 1
         private const val RETRY_MS = 10_000L
+        private const val LONG_RETRY_MS = 65_000L
         private const val RING_MS = 30_000L
         private const val SEARCH_MS = 2 * 60_000L
         private const val REFRESH_MS = 15 * 60_000L
+        private const val SAVER_MS = 2_500L
+        private const val GOOD_FIX_M = 30f
 
         private val mutableState = MutableStateFlow(SosState())
         val state: StateFlow<SosState> = mutableState.asStateFlow()
 
         /** Starts the SOS, or sends a changed profile if it is already running. */
         fun start(context: Context) = send(context, ACTION_START)
+        fun startByItself(context: Context) = send(context, ACTION_AUTOMATIC)
+        fun startIntent(context: Context): Intent = Intent(context, SosService::class.java).setAction(ACTION_START)
         fun toggleSiren(context: Context) = send(context, ACTION_SIREN)
 
         fun stop(context: Context) {
@@ -396,13 +460,16 @@ class SosService : Service() {
 
         /** After a crash or a kill that Android did not undo, opening the app picks the SOS up again. */
         fun resumeIfInterrupted(context: Context) {
-            if (prefs(context).getBoolean("active", false) && !state.value.active) start(context)
+            if (prefs(context).getBoolean("active", false) && !state.value.active) send(context, ACTION_REFRESH)
         }
+
+        /** Shows the notification again, for example in the other language. */
+        fun refresh(context: Context) = send(context, ACTION_REFRESH)
 
         private fun send(context: Context, action: String) {
             // Android kills the app if a Bluetooth service starts without the Bluetooth permission.
             if (!hasBluetoothPermission(context)) {
-                mutableState.value = mutableState.value.copy(problem = "Allow Nearby devices for SignalLink, then press SOS again.")
+                mutableState.value = mutableState.value.copy(problem = tr("Allow Nearby devices for SignalLink, then press SOS again."))
                 return
             }
             ContextCompat.startForegroundService(context, Intent(context, SosService::class.java).setAction(action))
@@ -421,7 +488,7 @@ fun goForeground(service: Service, id: Int, notification: Notification): String?
             ServiceCompat.startForeground(service, id, notification, type)
             return null
         } catch (e: RuntimeException) {
-            refused = e.message ?: "unknown reason"
+            refused = e.message ?: tr("unknown reason")
         }
     }
     return refused

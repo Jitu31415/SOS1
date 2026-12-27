@@ -1,0 +1,4 @@
+<resources>
+    <string name="saver_label">SignalLink: SOS-এর জন্য ব্যাটারি সেভার</string>
+    <string name="saver_description">SOS শুরু হলে SignalLink ব্যাটারি সেভারের পাতা খোলে, তার সুইচ চাপে এবং আবার বন্ধ করে, যাতে SOS বেশি সময় চলে। ভূমিকম্পের পর কেউ ফোন না ছুঁলে এটি স্ক্রিনও বন্ধ করে। এটি শুধু সেটিংস অ্যাপ দেখতে পায়, আর অন্য সময় কিছুই করে না।</string>
+</resources>

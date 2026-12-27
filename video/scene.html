@@ -1,5 +1,6 @@
 <!doctype html><meta charset="utf-8"><title>SignalLink SOS video</title>
 <style>body{margin:0;background:#000}canvas{display:block;width:100vw}</style><canvas id="c" width="1920" height="1080"></canvas>
+<script src="wide.js"></script>
 <script>
 // Every frame is a pure function of time: render(seconds). render.py calls it from many browsers at once.
 const c=document.getElementById('c').getContext('2d'),W=1920,H=1080,TAU=Math.PI*2
@@ -8,7 +9,7 @@ const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),lerp=(a,b,k)=>a+(b-a)*k
 const ease=x=>{x=clamp(x);return x*x*(3-2*x)},ramp=(t,a,b)=>ease((t-a)/(b-a))
 const rnd=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
 const RED='#ef3b2d',YEL='#ffc42e',GRN='#2fd273',INK='#0c2029'
-const img={};window.ready=Promise.all(['form','sos','direct','ringing','rung','relay','onair','helper','advice','near'].map(n=>new Promise(r=>{img[n]=new Image;img[n].onload=img[n].onerror=r;img[n].src='screens/'+n+'.png'})))
+const img={};window.ready=Promise.all(['form','sos','direct','ringing','rung','relay','onair','helper','advice','near','update','alarm','lock','keep','bn_home','bn_form','bn_person'].map(n=>new Promise(r=>{img[n]=new Image;img[n].onload=img[n].onerror=r;img[n].src='screens/'+n+'.png'})))
 
 function poly(p,f){c.beginPath();p.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fillStyle=f;c.fill()}
 function rr(x,y,w,h,r,f){c.beginPath();c.roundRect(x,y,w,h,r);c.fillStyle=f;c.fill()}
@@ -87,6 +88,33 @@ function chart(k,a){const x0=1230,y0=640,w=590,h=400,X=k=>x0+(k-1)/7*w,Y=v=>y0-v
   const pts=[];for(let q=1;q<=k+1e-6;q+=.05)pts.push([X(q),Y(at(q))]);line(pts,7,YEL);circ(X(k),Y(at(k)),13,'#fff')
   alpha(a,()=>{c.setLineDash([10,10]);line([[X(4.5),y0],[X(4.5),Y(1)]],3,RED,'butt');c.setLineDash([]);text('Threshold: 4.5',X(4.5)-16,Y(.86),38,'#fff','right')})}
 
+// ------------------------------------------------------------------ the fireflies
+// The app's own rule (Fireflies.kt) run on a crowd whose clocks are all wrong, except for 1 phone in 10
+// that has the exact time. One beat here is the real quarter of an hour.
+const BEAT=2.4,FN=110,FR=138,swarm=(()=>{const r=rnd(131),p=[];while(p.length<FN){const x=70+r()*1180,y=130+r()*650;if(p.every(q=>Math.hypot(q[0]-x,q[1]-y)>42))p.push([x,y])}
+  const near=p.map((a,i)=>p.flatMap((b,j)=>i!==j&&Math.hypot(a[0]-b[0],a[1]-b[1])<FR?[j]:[])),hold=p.map((_,i)=>i%10===3),wrap=x=>x-Math.round(x)
+  let ph=p.map((_,i)=>hold[i]?0:r()-.5);const log=[ph.slice()];for(let s=0;s<30*9;s++){for(let i=0;i<FN;i++)for(const j of near[i]){if(hold[j]||r()>.33)continue;const g=wrap(ph[i]-ph[j]);if(Math.abs(g)>3/900)ph[j]=wrap(ph[j]+g*r())}log.push(ph.slice())}
+  let inStep=log.findIndex(l=>l.filter(x=>Math.abs(x)<20/900).length>.97*FN);return{p,log,inStep}})()
+window.IN_STEP=swarm.inStep/30*BEAT
+// How brightly phone i glows at time t: it flashes when its own clock says so.
+function glow(i,t){const beat=t/BEAT,at=swarm.log[Math.min(swarm.log.length-1,Math.max(0,Math.floor(beat*30)))][i],since=((beat-at)%1+1)%1;return Math.exp(-since*BEAT/.32)}
+
+// ------------------------------------------------------------------ Wi-Fi across the gaps
+// A real run of the app's code, see wide.js. 0.9 seconds here is a quarter of an hour.
+function wide(now,t){const size=690,x0=150,y0=80,{range,phones}=window.WIDE,X=x=>x0+16+x*(size-32),Y=y=>y0+16+y*(size-32);rr(x0,y0,size,size,18,'#0a1b22')
+  c.save();c.beginPath();c.roundRect(x0,y0,size,size,18);c.clip();let on=0;const phase=[]
+  for(const [x,y,at,calls] of phones){const has=at>=0&&at<=now;on+=has;let last=-1e9;for(const q of calls)if(q<=now)last=q;else break
+    const since=(now-last)/900*.9,q=now>0&&last>-1e8?Math.exp(-since/.2):0;phase.push((last>-1e8?last:calls[0])%900)
+    if(has&&since<.7){c.beginPath();c.arc(X(x),Y(y),range*(size-32)*since/.7,0,TAU);c.lineWidth=2;c.strokeStyle=`rgba(255,196,46,${.3*(1-since/.7)})`;c.stroke()}
+    if(q>.05){c.globalAlpha=q*.55;circ(X(x),Y(y),15,has?YEL:'#7fd6e0');c.globalAlpha=1}circ(X(x),Y(y),4.5+3*q,has?YEL:q>.3?'#c9f3f7':'#5b7985')}
+  circ(X(phones[0][0]),Y(phones[0][1]),13,'#fff');circ(X(phones[0][0]),Y(phones[0][1]),9,RED);c.restore()
+  let best=0;for(let a=0;a<900;a+=10){let n=0;for(const p of phase){const g=Math.abs(p-a)%900;n+=Math.min(g,900-g)<20}best=Math.max(best,n)}
+  const n=phones.length,x=940,bar=(y,label,v,col)=>{text(label,x,y,34,'#dfe9ec');rr(x,y+22,660,26,13,'rgba(255,255,255,.14)');rr(x,y+22,Math.max(26,660*v),26,13,col);text(Math.round(v*100)+'%',x+690,y+48,40)}
+  const end=ramp(t,17.6,18.2);alpha(1-end,()=>{text(`${Math.floor(now/3600)} h ${String(Math.floor(now/60)%60).padStart(2,'0')} min`,x,190,96);bar(300,'Phones calling in step',best/n,'#7fd6e0');bar(430,'Phones the SOS has reached',(on-1)/(n-1),YEL)
+    text('Bluetooth alone would stop at 5%',x,560,30,'#b8cad1','left',400);text('400 phones on 1 km². Reach assumed: 50 m by Bluetooth, 100 m by Wi-Fi.',x,640,26,'#b8cad1','left',400);text("Simulated with the app's own code. Nearly all clocks start out wrong.",x,680,26,'#b8cad1','left',400)})
+  alpha(end,()=>{text('Phones needed per km²',x,160,48);text('for an SOS to start spreading by Wi-Fi alone',x,206,30,'#b8cad1','left',400);[[50,573],[100,143],[200,36],[300,16]].forEach(([m,k],i)=>{const y=290+i*92,a=ramp(t,18.2+i*.45,18.7+i*.45);alpha(a,()=>{text(`Wi-Fi reaches ${m} m`,x,y,36,'#dfe9ec');rr(x+400,y-32,Math.max(10,360*k/573*a),40,8,YEL);text(k,x+416+Math.max(10,360*k/573*a),y,40)})})
+    text('Once in step. Crossing 1 km² takes hours, and the real reach of',x,670,26,'#b8cad1','left',400);text('Wi-Fi through rubble has not been measured.',x,704,26,'#b8cad1','left',400)})}
+
 // ------------------------------------------------------------------ the story
 const S=[
 {d:9,f(t){const q=t>2?clamp((t-2)*3)*clamp((6.6-t)):0,s=q*Math.sin(t*52)*13,k=ramp(t,3,5.6);c.save();c.translate(s,q*Math.cos(t*44)*8);sky();skyline(q,k,1-ramp(t,3.2,4.2))
@@ -110,6 +138,20 @@ const S=[
    const tag=(s,x,y,col='#fff')=>{c.font=`600 34px ${FONT}`;const q=c.measureText(s).width;rr(x-q/2-18,y-38,q+36,54,10,INK);text(s,x,y,34,col,'center')}
    tag('Rina',270,840);if(t>4.6&&t<9.2)tag('Carried on foot across the gap',walker[0]+40,walker[1]+96,YEL);if(t>11)tag('Rescuer, 500 m away',1640,140,'#8ff0b5')
    caption(t<4.4?['Every phone that hears an SOS repeats it.','This is the mesh.']:t<9.6?['No phones in between? Someone walking','carries it across.']:['Hop by hop, it reaches people','far beyond Bluetooth range.'],ramp(t%4.8,0,.5))}},
+{d:7,f(t){mapGround();const a=[760,440],b=[966,420],e=[960,250],n=160*ramp(t,.2,1.1),k=ramp(t,2,3.6);c.setLineDash([26,18]);c.beginPath();c.arc(...a,Math.max(1,292*k),0,TAU);c.fillStyle='rgba(47,127,134,.16)';c.fill();if(k>0){c.lineWidth=6;c.strokeStyle='#1c6f78';c.stroke()}c.setLineDash([])
+   c.beginPath();c.arc(...a,n,0,TAU);c.fillStyle='rgba(239,59,45,.2)';c.fill();c.lineWidth=5;c.strokeStyle='rgba(200,40,30,.7)';c.stroke();if(k>=1)line([a,e],8,'#1c6f78')
+   dot(...a,RED,24);dot(...b,'#8a979c');dot(...e,k>=1?YEL:'#8a979c',20);const tag=(s,x,y,col='#fff')=>{c.font=`600 34px ${FONT}`;const q=c.measureText(s).width;rr(x-q/2-18,y-38,q+36,54,10,INK);text(s,x,y,34,col,'center')}
+   tag('Normal Bluetooth',a[0],a[1]+215);if(k>=1){tag('Has long range too',e[0]+190,e[1]+4,'#9be3ea');tag('No long range',b[0]+150,b[1]+12,'#c3d3d9')}
+   caption(t<2?['Bluetooth alone is short.']:['Newer phones also send on long range.','It reaches further where both phones have it.'],t<2?ramp(t,.2,.7):ramp(t,2.1,2.7))}},
+{d:14,f(t){c.fillStyle=grad(0,H,[0,'#071c27'],[1,'#0d3140']);c.fillRect(0,0,W,H);const u=t-1,sync=window.IN_STEP,late=ramp(u,sync,sync+.6),far=[1740,300]
+   for(let i=0;i<FN;i++){const [x,y]=swarm.p[i],q=u<0?0:glow(i,u);if(q>.03){const g=c.createRadialGradient(x,y,2,x,y,78);g.addColorStop(0,`rgba(255,220,130,${q})`);g.addColorStop(1,'rgba(255,196,46,0)');c.fillStyle=g;c.fillRect(x-78,y-78,156,156)}circ(x,y,6+6*q,q>.25?YEL:'#4d6a75')}
+   const beat=((u/BEAT)%1+1)%1*BEAT,s=swarm.p[17];circ(...s,17,'#fff');circ(...s,12,RED)
+   alpha(ramp(t,.2,1),()=>{circ(...far,24,'#fff');circ(...far,18,u>sync+BEAT?GRN:'#4d6a75')});text('Rescuer',far[0],far[1]-46,34,u>sync+BEAT?'#8ff0b5':'#b8cad1','center')
+   if(u>sync+.4){for(let i=0;i<3;i++){const k=(beat-i*.12)/1.2;if(k>0&&k<1){c.beginPath();c.arc(1130,400,60+k*760,0,TAU);c.lineWidth=9*(1-k);c.strokeStyle=YEL;alpha(.8*(1-k),()=>c.stroke())}}if(u>sync+BEAT)line([[1175,390],far],5,'rgba(255,196,46,.55)')}
+   text('The app\'s own rule, sped up. Flashes are really 15 minutes apart.',96,64,28,'#b8cad1','left',400)
+   const A=5,B=1+sync;caption(t<A?['Wi-Fi can reach further, but it drains the battery.','So each phone calls out only every 15 minutes.']:t<B+.3?['Like fireflies, each phone shifts towards','the flashes around it...']:['...until they all call and listen','at the same moment.'],t<A?ramp(t,.3,.9):t<B+.3?ramp(t,A,A+.5):ramp(t,B+.3,B+.8))}},
+{d:24,f(t){c.fillStyle=grad(0,H,[0,'#071c27'],[1,'#0d3140']);c.fillRect(0,0,W,H);wide(clamp((t-3)/14.4)*4*3600,t)
+   caption(t<3?['Now everyone is trapped, and nobody can move.']:t<9?['Bluetooth alone is stuck in one small pocket.','The phones slowly fall into step...']:t<17.6?['...and each Wi-Fi call carries the SOS','across a gap.']:['The further Wi-Fi carries,','the fewer phones it takes.'],t<3?ramp(t,.3,.9):t<9?ramp(t,3,3.5):t<17.6?ramp(t,9,9.5):ramp(t,17.6,18.1))}},
 {d:9,f(t){c.save();c.translate(-500,0);sky();skyline(0,1,0);c.fillStyle='#24383f';c.fillRect(-400,700,3400,600);c.fillStyle='#3b525a';c.fillRect(-400,700,3400,12);person(900,790,2.5,{hold:1,helmet:1,top:'#e4572e',vest:1,walk:.5});c.restore();dust(t,.5)
    phone('relay',1290,470,880,ramp(t,.3,1.1),.02);const a=ramp(t,2.6,3.2);alpha(a,()=>{text('Who needs help',1560,250,40);text('Which way to go',1560,560,40);line([[1540,240],[1500,240]],5,YEL);line([[1540,548],[1500,548]],5,YEL)})
    caption(['A rescuer now knows who needs help, how old','the news is, and which way to go.'],ramp(t,.6,1.3))}},
@@ -131,6 +173,12 @@ const S=[
    text(L[0],PX,952,46);if(L[1])text(L[1],PX,1012,46)}},
 {d:12,f(t){c.fillStyle=grad(0,H,[0,'#1d5363'],[1,'#0f313d']);c.fillRect(0,0,W,H);dust(t,.35)
    ;[['helper',380,['Turn on one switch and your','phone passes SOS messages on','from your pocket.'],.2],['advice',960,['If you are trapped, it tells','you what to do, without','any internet.'],3.2],['near',1540,['No position from them? It','shows where the phone that','heard them was.'],6.2]].forEach(([n,x,l,a])=>{const k=ramp(t,a,a+.8);phone(n,x,410+40*(1-k),720,k);alpha(k,()=>l.forEach((q,i)=>text(q,x,868+i*52,40,'#fff','center')))})}},
+{d:13,f(t){c.fillStyle=grad(0,H,[0,'#5a1f1c'],[1,'#1d1216']);c.fillRect(0,0,W,H);dust(t,.35)
+   ;[['alarm',380,['Cannot reach your phone?','After strong shaking it asks,','then sends the SOS itself.'],.2],['lock',960,['Helpers can read your','medical card on the','lock screen.'],4.2],['keep',1540,['It saves battery, and comes','back if the phone','shuts it down.'],7.6]].forEach(([n,x,l,a])=>{const k=ramp(t,a,a+.8);phone(n,x,410+40*(1-k),720,k);alpha(k,()=>l.forEach((q,i)=>text(q,x,868+i*52,40,'#fff','center')))})}},
+{d:12,f(t){c.fillStyle=grad(0,H,[0,'#12586b'],[1,'#0a2d3a']);c.fillRect(0,0,W,H);dust(t,.35)
+   ;[['bn_home',380,['All of it in Bangla too.','In Bangladesh, 999 has','its own button.'],.2],['bn_form',960,['In a flood or cyclone,','say it with one tap:','on a roof, water rising.'],3.6],['bn_person',1540,['Rescuers see it','at once, together with','where you are.'],7]].forEach(([n,x,l,a])=>{const k=ramp(t,a,a+.8);phone(n,x,410+40*(1-k),720,k);alpha(k,()=>l.forEach((q,i)=>text(q,x,868+i*52,40,'#fff','center')))})}},
+{d:7,f(t){c.fillStyle=grad(0,H,[0,'#1d5363'],[1,'#0f313d']);c.fillRect(0,0,W,H);dust(t,.35);phone('update',520,540,980,ramp(t,.1,.9),-.02)
+   alpha(ramp(t,.5,1.2),()=>{text('It keeps itself up to date',900,440,68);text('New versions arrive over Wi-Fi.',900,530,44,'#dfe9ec','left',400)});alpha(ramp(t,2.2,2.9),()=>text('Never during an SOS.',900,600,44,YEL))}},
 {d:11,f(t){c.save();c.translate(0,0);sky();skyline(0,1,0);waves(VX+52,VY-104,t,RED,700,4,.3);building(t,{glow:'rgba(255,90,70,.75)',lit:'#ff6a5a'});c.restore();c.fillStyle='rgba(8,24,31,.72)';c.fillRect(0,0,W,H)
    alpha(ramp(t,.2,1),()=>{text('SignalLink SOS',W/2,330,150,'#fff','center',700);text('Free for Android. Set it up before you need it.',W/2,420,52,'#fff','center',400)})
    alpha(ramp(t,1.6,2.4),()=>{rr(W/2-390,490,780,96,16,RED);text('jitu31415.github.io/SOS1',W/2,554,52,'#fff','center')})
@@ -138,7 +186,7 @@ const S=[
      text('The story is fictional. App screens are real, from emulated phones.',W/2,930,32,'#c3d3d9','center',400)})}}]
 let acc=0;for(const s of S){s.a=acc;acc+=s.d}window.DURATION=acc;window.STARTS=S.map(s=>s.a)
 window.render=t=>{const i=Math.max(0,S.findLastIndex(s=>t>=s.a)),s=S[i];c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.setLineDash([]);s.f(t-s.a)
-  if(i<8){c.font=`400 26px ${FONT}`;c.setTransform(1,0,0,1,0,0);alpha(.8,()=>text('Simulated story',W-40,H-36,26,'#fff','right',400))}
+  if(i<10&&i!==5){c.font=`400 26px ${FONT}`;c.setTransform(1,0,0,1,0,0);alpha(.8,()=>text('Simulated story',W-40,H-36,26,'#fff','right',400))}
   const e=.45,f=Math.max(i?1-ramp(t-s.a,0,e):1-ramp(t,0,.8),i<S.length-1?ramp(t-s.a,s.d-e,s.d):ramp(t-s.a,s.d-.8,s.d));if(f>0){c.fillStyle=`rgba(8,20,26,${f})`;c.fillRect(0,0,W,H)}}
 if(!location.hash.includes('render'))ready.then(()=>{const t0=performance.now();(function go(){render((performance.now()-t0)/1000%DURATION);requestAnimationFrame(go)})()})
 </script>

@@ -2,6 +2,7 @@ package com.signallink.sos
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertisingSet
@@ -44,6 +45,9 @@ data class MeshState(
     val echoAt: Long? = null,
     /** The SOS phone being asked to sound its siren. */
     val ringing: Int? = null,
+    /** Also listening on long range, which not every phone can do. */
+    val longRange: Boolean = false,
+    val wifi: WifiState = WifiState.UNSUPPORTED,
 )
 
 /**
@@ -70,6 +74,10 @@ class Mesh private constructor(private val context: Context) {
     /** Set by the SOS service: whether this phone can hear a rescuer has changed. */
     var onListeningChanged: (() -> Unit)? = null
     private var mySos: Int? = null
+    /** Set by the SOS service: what this phone would say about itself right now. */
+    var myBeacon: (() -> Beacon)? = null
+    private val wifi = WifiShout(context, ::wifiMessage) { relay, at -> store.hearRelay(relay, null, at, wifi = true) }
+    private var turn = 0
 
     private val adapter: BluetoothAdapter?
         get() = context.getSystemService(BluetoothManager::class.java)?.adapter
@@ -92,6 +100,7 @@ class Mesh private constructor(private val context: Context) {
         mySos = null // the store keeps the id, so copies still going round are not relayed by us
         onRing = null
         onListeningChanged = null
+        myBeacon = null
         stop(Role.SOS)
     }
 
@@ -101,10 +110,26 @@ class Mesh private constructor(private val context: Context) {
         if (roles.isEmpty()) {
             stopScan()
             stopRelay()
+            wifi.stop()
             ringUntil = 0
             if (wakeLock.isHeld) wakeLock.release()
             mutableState.value = MeshState()
-        } else tick.run()
+        } else {
+            wifi.start()
+            tick.run()
+        }
+    }
+
+    /** One SOS for one Wi-Fi slot. Our own comes first; with little battery left it goes out once an hour. */
+    private fun wifiMessage(oneInFour: Boolean): String? {
+        val low = reasonToStayQuiet() != null
+        val mine = myBeacon?.invoke()
+        val padded = (WifiShout.ON_AIR_MS / 1000).toInt() + 1
+        return when {
+            mine != null -> if (!low || oneInFour) Shout.encode(Relay(mine, 1, padded), own = true) else null
+            low -> null
+            else -> store.shout(SystemClock.elapsedRealtime(), WifiShout.ON_AIR_MS)?.let { Shout.encode(it, own = false) }
+        }
     }
 
     /** Called by the services' alarms, because timers stand still while the phone sleeps. */
@@ -127,10 +152,13 @@ class Mesh private constructor(private val context: Context) {
             val ringing = ringTarget?.takeIf { now < ringUntil }
             val message = when {
                 problem != null -> null
-                ringing != null -> service(Beacon.RING_UUID, Ring.encode(ringing)) to null
+                ringing != null -> listOf(Beacon.RING_UUID to Ring.encode(ringing))
                 quiet != null -> null
+                // A sleeping helper that hears no SOS stays silent; it has nothing to shout either.
+                ++turn % FLASH_TURNS == 0 && (store.carrying(now) > 0 || roles.any { it != Role.HELPER }) ->
+                    listOf(Beacon.FLASH_UUID to Fireflies.encode(wifi.dueIn()))
                 else -> store.next(now)?.let {
-                    service(Beacon.RELAY_UUID, it.encodeMain()) to service(Beacon.RELAY_DETAILS_UUID, it.encodeDetails())
+                    listOf(Beacon.RELAY_UUID to it.encodeMain(), Beacon.RELAY_DETAILS_UUID to it.encodeDetails())
                 }
             }
             transmit(message, now)
@@ -138,7 +166,7 @@ class Mesh private constructor(private val context: Context) {
             val carrying = if (problem == null && quiet == null) store.carrying(now) else 0
             // A sleeping phone would keep sending a message whose age has stopped counting. The
             // lock releases itself if this loop ever stops.
-            if (carrying > 0 || ringing != null) wakeLock.acquire(4 * MeshStore.TURN_MS)
+            if (carrying > 0 || ringing != null || message?.first()?.first == Beacon.FLASH_UUID) wakeLock.acquire(4 * MeshStore.TURN_MS)
 
             val wasListening = mutableState.value.scanning
             mutableState.value = MeshState(
@@ -148,6 +176,8 @@ class Mesh private constructor(private val context: Context) {
                 quietBecause = quiet ?: relayError,
                 echoAt = store.echoAt,
                 ringing = ringing,
+                longRange = longScanner != null,
+                wifi = wifi.state(),
             )
             if (wasListening != (scanner != null)) onListeningChanged?.invoke()
             main.postDelayed(this, MeshStore.TURN_MS)
@@ -158,11 +188,11 @@ class Mesh private constructor(private val context: Context) {
     private fun problem(): String? {
         val bluetooth = adapter
         return when {
-            bluetooth == null -> "This phone has no Bluetooth, so it cannot search."
-            !hasBluetoothPermission(context) -> "SignalLink needs the Nearby devices permission to search."
-            !hasPreciseLocationPermission(context) -> "Android only allows this search with the precise Location permission."
-            !bluetooth.isEnabled -> "Bluetooth is off. Turn it on to search."
-            !LocationManagerCompat.isLocationEnabled(locations) -> "Location is off. Android hides nearby signals until you turn it on."
+            bluetooth == null -> tr("This phone has no Bluetooth, so it cannot search.")
+            !hasBluetoothPermission(context) -> tr("SignalLink needs the Nearby devices permission to search.")
+            !hasPreciseLocationPermission(context) -> tr("Android only allows this search with the precise Location permission.")
+            !bluetooth.isEnabled -> tr("Bluetooth is off. Turn it on to search.")
+            !LocationManagerCompat.isLocationEnabled(locations) -> tr("Location is off. Android hides nearby signals until you turn it on.")
             else -> null
         }
     }
@@ -171,7 +201,7 @@ class Mesh private constructor(private val context: Context) {
     private fun reasonToStayQuiet(): String? {
         val percent = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         val least = if (Role.SOS in roles) 30 else 15
-        return if (percent in 0 until least && !battery.isCharging) "Saving battery: not passing on messages below $least%." else null
+        return if (percent in 0 until least && !battery.isCharging) tr("Saving battery: not passing on messages below %s%.", least) else null
     }
 
     // ---------------------------------------------------------------- listening
@@ -184,14 +214,25 @@ class Mesh private constructor(private val context: Context) {
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) = heard(result)
-        override fun onScanFailed(errorCode: Int) = scanFailed("error $errorCode")
+        override fun onScanFailed(errorCode: Int) = scanFailed(tr("error %s", errorCode))
+    }
+
+    /** A scan of its own, so that a phone which handles long range badly still hears the normal signal. */
+    private var longScanner: BluetoothLeScanner? = null
+    private val longScanCallback = object : ScanCallback() {
+        override fun onScanResult(callbackType: Int, result: ScanResult) {
+            if (!result.isLegacy) heard(result, longRange = true)
+        }
+        override fun onScanFailed(errorCode: Int) { // tried again with the next restart of the normal scan
+            longScanner = null
+        }
     }
 
     private fun scanFailed(why: String) {
         scanner = null
         runningMode = null
         scanRetryAt = SystemClock.elapsedRealtime() + RETRY_MS
-        scanError = "Bluetooth scanning failed ($why). Trying again. If this stays, turn Bluetooth off and on."
+        scanError = tr("Bluetooth scanning failed (%s). Trying again. If this stays, turn Bluetooth off and on.", why)
     }
 
     private fun scanMode() = when {
@@ -216,15 +257,28 @@ class Mesh private constructor(private val context: Context) {
         try {
             leScanner.startScan(filters, settings, scanCallback)
         } catch (e: RuntimeException) { // Bluetooth went off, or the permission went away, just now
-            scanFailed(e.message ?: "unknown reason")
+            scanFailed(e.message ?: tr("unknown reason"))
             return
         }
         scanner = leScanner
         runningMode = mode
         scanStarted = SystemClock.elapsedRealtime()
+        if (adapter?.hasLongRange() != true) return
+        val longSettings = ScanSettings.Builder()
+            .setScanMode(mode)
+            .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
+            .setLegacy(false)
+            .setPhy(BluetoothDevice.PHY_LE_CODED)
+            .build()
+        try {
+            leScanner.startScan(filters, longSettings, longScanCallback)
+            longScanner = leScanner
+        } catch (_: RuntimeException) {
+            // The normal scan carries on without it.
+        }
     }
 
-    private fun backgroundFilters() = listOf(Beacon.MAIN_UUID, Beacon.RELAY_UUID, Beacon.RING_UUID).flatMap { uuid ->
+    private fun backgroundFilters() = listOf(Beacon.MAIN_UUID, Beacon.RELAY_UUID, Beacon.RING_UUID, Beacon.FLASH_UUID).flatMap { uuid ->
         listOfNotNull(
             ScanFilter.Builder().setServiceData(ParcelUuid(uuid), byteArrayOf()).build(),
             // The same rule written as raw bytes, for chips that only filter 16-bit service data.
@@ -239,6 +293,12 @@ class Mesh private constructor(private val context: Context) {
         ByteBuffer.allocate(16).putLong(uuid.mostSignificantBits).putLong(uuid.leastSignificantBits).array().reversedArray()
 
     private fun stopScan() {
+        try {
+            longScanner?.stopScan(longScanCallback)
+        } catch (_: RuntimeException) {
+            // As below.
+        }
+        longScanner = null
         val running = scanner ?: return
         scanner = null
         runningMode = null
@@ -249,18 +309,20 @@ class Mesh private constructor(private val context: Context) {
         }
     }
 
-    private fun heard(result: ScanResult) {
+    private fun heard(result: ScanResult, longRange: Boolean = false) {
         val record = result.scanRecord ?: return
         val now = SystemClock.elapsedRealtime()
         val carriedBefore = mutableState.value.passingOn
         val beacon = Beacon.decode(record.getServiceData(MAIN), record.getServiceData(DETAILS))
         if (beacon != null) {
-            val here = if (beacon.hasLocation) null else here(now)
-            store.hearDirect(beacon, result.rssi, now, here)
+            val here = (if (beacon.hasLocation) null else here(now))
+                ?.let { if (longRange) it.copy(accuracyMeters = it.accuracyMeters + LONG_EXTRA_REACH_M) else it }
+            store.hearDirect(beacon, result.rssi, now, here, longRange)
         } else {
             val relay = Relay.decode(record.getServiceData(RELAY), record.getServiceData(RELAY_DETAILS))
-            if (relay != null) store.hearRelay(relay, result.device.address, now)
-            else if (mySos != null && Ring.decode(record.getServiceData(RING)) == mySos) onRing?.invoke()
+            if (relay != null) store.hearRelay(relay, result.device.address.takeUnless { longRange }, now)
+            else Fireflies.decode(record.getServiceData(FLASH))?.let(wifi::flashSeen)
+            if (mySos != null && Ring.decode(record.getServiceData(RING)) == mySos) onRing?.invoke()
         }
         // The first SOS after a quiet spell: the phone may be about to go back to sleep.
         if (carriedBefore == 0 && store.carrying(now) > 0) wakeLock.acquire(4 * MeshStore.TURN_MS)
@@ -308,6 +370,7 @@ class Mesh private constructor(private val context: Context) {
     private var relayError: String? = null
     private var ringTarget: Int? = null
     private var ringUntil = 0L
+    private val longRelay = LongRangeSender({ adapter })
 
     /** Asks an SOS phone in range to sound its siren. Relaying waits, so this gets all the airtime. */
     fun ring(id: Int) {
@@ -316,8 +379,10 @@ class Mesh private constructor(private val context: Context) {
         wake()
     }
 
-    private fun transmit(message: Pair<AdvertiseData, AdvertiseData?>?, now: Long) {
+    private fun transmit(blocks: List<Pair<UUID, ByteArray>>?, now: Long) {
+        val message = blocks?.let { service(it[0]) to (it.getOrNull(1)?.let { more -> service(more) } ?: EMPTY) }
         val set = relaySet
+        if (set != null) longRelay.send(blocks?.let { service(*it.toTypedArray()) })
         when {
             message == null -> if (set != null && onAir) {
                 set.enableAdvertising(false, 0, 0)
@@ -325,7 +390,7 @@ class Mesh private constructor(private val context: Context) {
             }
             set != null -> {
                 set.setAdvertisingData(message.first)
-                set.setScanResponseData(message.second ?: EMPTY)
+                set.setScanResponseData(message.second)
                 if (!onAir) set.enableAdvertising(true, 0, 0)
                 onAir = true
             }
@@ -333,10 +398,10 @@ class Mesh private constructor(private val context: Context) {
         }
     }
 
-    private fun startRelay(message: Pair<AdvertiseData, AdvertiseData?>) {
+    private fun startRelay(message: Pair<AdvertiseData, AdvertiseData>) {
         val advertiser = adapter?.bluetoothLeAdvertiser
         if (advertiser == null) {
-            relayFailed("This phone can listen, but its Bluetooth cannot pass messages on.")
+            relayFailed(tr("This phone can listen, but its Bluetooth cannot pass messages on."))
             return
         }
         val callback = object : AdvertisingSetCallback() {
@@ -348,7 +413,7 @@ class Mesh private constructor(private val context: Context) {
                     relayError = null
                 } else {
                     relayCallback = null
-                    relayFailed("This phone's Bluetooth is too busy to pass messages on (error $status). Trying again.")
+                    relayFailed(tr("This phone's Bluetooth is too busy to pass messages on (error %s). Trying again.", status))
                 }
             }
         }
@@ -361,10 +426,10 @@ class Mesh private constructor(private val context: Context) {
             .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
             .build()
         try {
-            advertiser.startAdvertisingSet(parameters, message.first, message.second ?: EMPTY, null, null, callback)
+            advertiser.startAdvertisingSet(parameters, message.first, message.second, null, null, callback)
         } catch (e: RuntimeException) { // some phones throw instead of reporting a status
             relayCallback = null
-            relayFailed("This phone refused to pass messages on (${e.message}).")
+            relayFailed(tr("This phone refused to pass messages on (%s).", e.message))
         }
     }
 
@@ -374,6 +439,7 @@ class Mesh private constructor(private val context: Context) {
     }
 
     private fun stopRelay() {
+        longRelay.stop()
         val callback = relayCallback ?: return
         relayCallback = null
         relaySet = null
@@ -404,7 +470,9 @@ class Mesh private constructor(private val context: Context) {
         private const val RETRY_MS = 10_000L
         private const val RESTART_MS = 14 * 60_000L
         private const val RING_MS = 20_000L
+        private const val FLASH_TURNS = 20 // every 30 seconds
         private const val BLUETOOTH_REACH_M = 30
+        private const val LONG_EXTRA_REACH_M = 90
         private const val SERVICE_DATA_128 = 0x21
         private val EMPTY: AdvertiseData = AdvertiseData.Builder().build()
         private val MAIN = ParcelUuid(Beacon.MAIN_UUID)
@@ -412,9 +480,11 @@ class Mesh private constructor(private val context: Context) {
         private val RELAY = ParcelUuid(Beacon.RELAY_UUID)
         private val RELAY_DETAILS = ParcelUuid(Beacon.RELAY_DETAILS_UUID)
         private val RING = ParcelUuid(Beacon.RING_UUID)
+        private val FLASH = ParcelUuid(Beacon.FLASH_UUID)
 
-        fun service(uuid: UUID, bytes: ByteArray): AdvertiseData =
-            AdvertiseData.Builder().addServiceData(ParcelUuid(uuid), bytes).build()
+        /** A normal advertisement has room for one block, a long-range one for both. */
+        fun service(vararg blocks: Pair<UUID, ByteArray>): AdvertiseData = AdvertiseData.Builder()
+            .apply { for ((uuid, bytes) in blocks) addServiceData(ParcelUuid(uuid), bytes) }.build()
 
         @SuppressLint("StaticFieldLeak") // holds the application context only
         private var instance: Mesh? = null

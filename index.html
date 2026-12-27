@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SignalLink SOS</title>
-<meta name="description" content="A free Android app that sends an SOS from phone to phone over Bluetooth after an earthquake, with no internet or phone signal.">
+<meta name="description" content="A free Android app that sends an SOS from phone to phone over Bluetooth after an earthquake, flood or cyclone, with no internet or phone signal. In English and Bangla.">
 <meta property="og:title" content="SignalLink SOS">
 <meta property="og:description" content="An SOS that travels from phone to phone, with no internet or phone signal.">
 <meta property="og:image" content="https://jitu31415.github.io/SOS1/media/hero.jpg">
@@ -44,17 +44,18 @@ label{display:block;font-weight:600;margin-top:20px}label output{float:right}inp
 .note{color:#c4d6dd;font-size:15.5px}
 table{border-collapse:collapse;width:100%;margin-top:16px}th,td{text-align:right;padding:9px 6px;border-bottom:1px solid #ffffff2e}th:first-child,td:first-child{text-align:left}th{font-weight:600}tr.key td{color:var(--yel);font-weight:600}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px 64px}
-.why h3+p{margin-top:.3em}.why .two>div{border-top:3px solid var(--ink);padding-top:16px}
+.three{grid-template-columns:repeat(3,minmax(0,1fr))}@media(min-width:901px){ol.steps.three{grid-template-columns:repeat(3,minmax(0,1fr))}}.why h3+p{margin-top:.3em}.why .two>div{border-top:3px solid var(--ink);padding-top:16px}
 .limits{background:#e4572e;color:#1a0d08}.limits ul{margin:24px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px 40px}.limits li b{display:block;font:700 23px/1.15 "Barlow Semi Condensed",Bahnschrift,sans-serif;margin-bottom:4px}
 .get ol{padding-left:1.2em;margin:16px 0 0}.get li{margin-top:8px;padding-left:4px}
 footer{background:var(--ink);color:#c4d6dd;padding:34px max(5vw,18px)}footer .in{display:flex;flex-wrap:wrap;gap:10px 30px}footer span{margin-right:auto}
-@media(max-width:900px){ol.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.lab,.two{grid-template-columns:minmax(0,1fr)}.limits ul{grid-template-columns:minmax(0,1fr)}}
+.bn ol{list-style:bengali}.bn{font-family:"Noto Sans Bengali","Nirmala UI","Hind Siliguri",Vrinda,sans-serif;line-height:1.75}.bn h2,.bn h3{font-family:inherit;line-height:1.45;letter-spacing:0}.bn .lead{max-width:46em}.bn .two{margin-top:36px}.bn ol,.bn ul{margin:.4em 0 0;padding-left:1.3em}.bn li{margin:.45em 0}
+@media(max-width:900px){ol.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.lab,.two,.three{grid-template-columns:minmax(0,1fr)}.limits ul{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){nav a:not(.keep){display:none}header{background-position:40% 100%;background-size:auto 62%;background-repeat:no-repeat;background-color:#0f3a4c;min-height:880px}header::before{background:linear-gradient(#0f3a4c 42%,#0f3a4c00 62%)}ol.steps{gap:30px 16px}.steps img{border-width:5px;border-radius:18px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
-<nav aria-label="Main"><div class="in"><b>SignalLink SOS</b><a href="#story">Video</a><a href="#how">How it works</a><a href="#threshold">How many phones?</a><a href="#limits">Limits</a><a class="keep" href="https://github.com/Jitu31415/SOS1">Source code</a></div></nav>
+<nav aria-label="Main"><div class="in"><b>SignalLink SOS</b><a href="#story">Video</a><a href="#how">How it works</a><a href="#threshold">How many phones?</a><a href="#limits">Limits</a><a class="keep" href="#bn" lang="bn">বাংলা</a><a href="https://github.com/Jitu31415/SOS1">Source code</a></div></nav>
 <header><div class="in">
 <h1>An SOS that travels from phone to phone</h1>
 <p>After an earthquake there may be no internet and no phone signal. SignalLink sends your SOS over Bluetooth, and every phone that hears it passes it on.</p>
@@ -62,7 +63,7 @@ footer{background:var(--ink);color:#c4d6dd;padding:34px max(5vw,18px)}footer .in
 </div></header>
 <div class="warn"><p>This is an early prototype. It has not been tested in rubble or by rescue teams. If you have any phone signal, call your emergency number first.</p></div>
 
-<section class="band film" id="story"><div class="in"><h2>Two minutes under the rubble</h2>
+<section class="band film" id="story"><div class="in"><h2>One evening under the rubble</h2>
 <video controls preload="none" playsinline poster="media/poster.jpg" src="media/signallink.mp4">Your browser cannot play this video. <a href="media/signallink.mp4">Download it</a>.</video>
 <small>The story is fictional and animated. The app screens in it are real, taken from emulated phones. It has captions and no speech.</small></div></section>
 
@@ -74,6 +75,54 @@ footer{background:var(--ink);color:#c4d6dd;padding:34px max(5vw,18px)}footer .in
 <li><img src="media/screens/ringing.webp" width="480" height="1071" loading="lazy" alt="A rescuer's screen in range, asking Rina's phone to sound"><h3>Then follow the signal</h3><p>In range, a bar shows whether you are getting closer. You can make their phone sound its siren, even if they cannot answer.</p></li>
 </ol></div></section>
 
+<section class="band why" id="reach" style="padding-top:0"><div class="in"><h2>Three ways to be heard</h2><div class="two three" style="margin-top:32px">
+<div><h3>Bluetooth, all the time</h3><p>The normal signal goes out four times a second and works with every phone that has the app.</p></div>
+<div><h3>Bluetooth long range, where it exists</h3><p>Many newer phones have a slower, tougher kind of Bluetooth. SignalLink uses it as an extra between phones that both have it.</p></div>
+<div><h3>A Wi-Fi shout, every 15 minutes</h3><p>Wi-Fi can reach further but drains the battery. So phones call and listen at the same moment, and stay in step the way fireflies do: each shifts towards the flashes around it.</p></div>
+</div></div></section>
+
+<section class="band" id="bangla" style="padding-top:0"><div class="in"><h2>Made for Bangladesh</h2>
+<ol class="steps three">
+<li><img src="media/screens/bn_home.webp" width="480" height="1071" loading="lazy" alt="The home screen in Bangla, with a button for 999"><h3>The whole app in Bangla</h3><p>One button switches the whole app to Bangla. In Bangladesh, 999 has its own button. It is free, but needs phone signal.</p></li>
+<li><img src="media/screens/bn_form.webp" width="480" height="1071" loading="lazy" alt="The SOS screen in Bangla with On a roof and Water is rising ticked"><h3>Floods and cyclones</h3><p>In a flood or cyclone, one tap says that you are on a roof, in the water, or that the water is rising. Safety advice appears at once, without internet.</p></li>
+<li><img src="media/screens/bn_person.webp" width="480" height="1071" loading="lazy" alt="A rescuer's screen in Bangla: Rina, on a roof, water rising, 2 people"><h3>Rescuers see it</h3><p>It travels with the SOS from phone to phone. Each rescuer reads it in their own language.</p></li>
+</ol></div></section>
+
+<section class="band why" id="alone" style="padding-top:0"><div class="in"><h2>If you cannot reach your phone</h2><div class="two three" style="margin-top:32px">
+<div><h3>It can ask for help by itself</h3><p>After strong shaking, a phone that was lying still sounds for a minute and asks if you are OK. Without an answer, it sends the SOS. This works without internet, and you choose whether to turn it on.</p></div>
+<div><h3>Your medical card</h3><p>Blood group, allergies, whom to call. It never leaves your phone. During an SOS, helpers can read it on your lock screen.</p></div>
+<div><h3>A battery that lasts</h3><p>The app cuts its own use when the battery is low, can turn on the battery saver when an SOS starts, and comes back if the phone stops it.</p></div>
+</div></div></section>
+
+<section class="band bn" id="bn" lang="bn"><div class="in"><h2>সবকিছু বাংলায়</h2>
+<p class="lead">ভূমিকম্প, বন্যা বা ঘূর্ণিঝড়ের পর ইন্টারনেট ও মোবাইল নেটওয়ার্ক না-ও থাকতে পারে। SignalLink তখন ব্লুটুথ দিয়ে আপনার SOS পাঠায়। অ্যাপটি আছে এমন প্রতিটি ফোন তা শুনে আবার ছড়িয়ে দেয়, তাই SOS এক ফোন থেকে আরেক ফোনে করে দূরে পৌঁছায়।</p>
+<p class="lead"><b>এটি একটি প্রাথমিক সংস্করণ। ধ্বংসস্তূপে বা উদ্ধারকারী দল দিয়ে এখনো পরীক্ষা করা হয়নি।</b> মোবাইল নেটওয়ার্ক থাকলে আগে ৯৯৯ নম্বরে ফোন করুন।</p>
+<div class="go"><a class="btn" href="https://github.com/Jitu31415/SOS1/releases/latest/download/SignalLink-SOS.apk">ডাউনলোড করুন (Android)</a></div>
+<div class="two three">
+<div><h3>সাহায্য দরকার হলে</h3><ol><li>"আমার সাহায্য দরকার" চাপুন, তারপর বড় লাল SOS বোতামটি চাপুন।</li><li>চাইলে নাম, কতজন আছেন, আর আটকা পড়েছেন বা আহত কি না জানান।</li><li>SOS চালু রেখে ফোন লক করুন। স্ক্রিন বন্ধ থাকলেও SOS চলতে থাকে।</li><li>অন্য ফোন আপনার SOS পেলে স্ক্রিনে তা দেখা যাবে।</li></ol></div>
+<div><h3>কাউকে খুঁজতে হলে</h3><ol><li>"আমি খুঁজছি" চাপুন এবং ধীরে হাঁটুন।</li><li>তালিকা থেকে একজনকে বেছে নিন। দূরে থাকলে কোন দিকে যেতে হবে তা দেখা যাবে।</li><li>কাছে গেলে সংকেতের দাগ বাড়বে। যেদিকে বাড়ে সেদিকে যান।</li><li>"তাঁর ফোন বাজান" চাপুন। তিনি সাড়া দিতে না পারলেও তাঁর ফোনে সাইরেন বাজবে।</li></ol></div>
+<div><h3>বন্যা বা ঘূর্ণিঝড়ে</h3><p>এক চাপে জানান: ছাদে বা চালে আছি, পানি বাড়ছে, বা পানির মধ্যে আছি। উদ্ধারকারীরা তা SOS-এর সঙ্গেই দেখতে পান। কী করতে হবে সেই পরামর্শও ইন্টারনেট ছাড়াই দেখা যায়।</p></div>
+<div><h3>৯৯৯</h3><p>বাংলাদেশে অ্যাপে ৯৯৯-এর আলাদা বোতাম আছে: পুলিশ, ফায়ার সার্ভিস ও অ্যাম্বুলেন্স। চাপলে নম্বর লেখা অবস্থায় ফোন করার অ্যাপ খোলে। ফোন করতে টাকা লাগে না, তবে নেটওয়ার্ক লাগে।</p></div>
+<div><h3>ফোন হাতে না পেলে</h3><p>স্থির পড়ে থাকা ফোন জোরে কাঁপলে এক মিনিট শব্দ করে জানতে চায় আপনি ঠিক আছেন কি না। উত্তর না পেলে নিজেই SOS পাঠায়। এটি আপনাকে আগে থেকে চালু করে রাখতে হবে, আর ব্লুটুথ চালু থাকতে হবে।</p></div>
+<div><h3>চিকিৎসা কার্ড</h3><p>রক্তের গ্রুপ, অ্যালার্জি, কাকে ফোন করতে হবে লিখে রাখুন। এটি আপনার ফোনেই থাকে। SOS চলার সময় সাহায্যকারীরা লক স্ক্রিনে এটি পড়তে পারেন।</p></div>
+</div>
+<div class="two"><div><h3>আগে থেকেই প্রস্তুত করুন</h3><ol>
+<li>ডাউনলোড করা ফাইলটি খুলুন। Android 8.0 বা নতুন ফোন লাগবে। Android জানতে চাইলে ইনস্টলের অনুমতি দিন।</li>
+<li>উপরে ডান পাশে "বাংলা" চাপলে পুরো অ্যাপ বাংলায় দেখাবে।</li>
+<li>"দরকার হওয়ার আগেই ফোনটি প্রস্তুত করুন" চাপুন এবং অনুমতিগুলো দিন।</li>
+<li>"SOS আরও দূরে পৌঁছাতে সাহায্য করুন" এবং "ভূমিকম্পের পর নিজে থেকে SOS" চালু করুন।</li>
+<li>"SOS বেশি সময় চালু রাখুন" অংশের ধাপগুলো শেষ করুন। Xiaomi, Redmi ও POCO ফোনে এটি সবচেয়ে জরুরি।</li>
+<li>পরিবার, প্রতিবেশী ও সহকর্মীদেরও অ্যাপটি নিতে বলুন। যত বেশি ফোনে থাকবে, SOS তত দূরে যাবে।</li></ol></div>
+<div><h3>সীমাবদ্ধতা জেনে রাখুন</h3><ul>
+<li>এক ফোন থেকে আরেক ফোনে ব্লুটুথ সাধারণত ১০ থেকে ৫০ মিটার যায়, কংক্রিটের ভেতর দিয়ে আরও কম।</li>
+<li>এখন পর্যন্ত কম্পিউটারে তৈরি ফোন ও সিমুলেশনে পরীক্ষা হয়েছে, আসল ফোনের মধ্যে নয়।</li>
+<li>তালিকা খালি মানে সেখানে কেউ নেই, তা নয়।</li>
+<li>SOS গোপন নয়। কাছের যে কেউ আপনার নাম ও অবস্থান দেখতে পারে, আর কেউ মিথ্যা SOS-ও পাঠাতে পারে।</li>
+<li>অন্যের SOS শুনতে হলে ফোনের লোকেশন চালু থাকতে হবে।</li>
+<li>শুধু Android ফোনে চলে, iPhone-এ নয়।</li>
+<li>এই বাংলা লেখা AI দিয়ে তৈরি। ভুল পেলে <a href="https://github.com/Jitu31415/SOS1/issues">আমাদের জানান</a>।</li></ul></div></div>
+</div></section>
+
 <section class="band crowd" id="threshold"><div class="in"><h2>How many phones does it take?</h2>
 <p>There is a tipping point. When each phone has fewer than about 4.5 others in range, an SOS stays on a small island. Just above that, the islands join and it reaches almost everyone.</p>
 <div class="lab"><canvas id="net" role="img" aria-label="A simulated crowd of phones. Yellow phones have received the SOS."></canvas>
@@ -84,6 +133,7 @@ footer{background:var(--ink);color:#c4d6dd;padding:34px max(5vw,18px)}footer .in
 <div class="two" style="margin-top:44px"><div><h3>The maths</h3>
 <p>If phones are scattered at random, only one number matters: the average number of others in range, <b>k = density × π × range²</b>. Percolation theory puts the tipping point at k ≈ 4.51.</p>
 <p>That is about <b>1,600 phones per km²</b> at 30 m range, 570 at 50 m, and 14,400 at 10 m. Aim for 7 in range, not 4.5, for a mesh you can count on.</p>
+<p>Wi-Fi shouts may reach further, so they need fewer phones: about 140 per km² if they carry 100 m, or 36 at 200 m. But they are slow, and their real reach is not measured.</p>
 <p class="note">Real phones cluster in buildings and streets, and concrete shortens range, so treat these as a guide.</p></div>
 <div><h3>What the app's own relay code does</h3>
 <table><thead><tr><th>Others in range</th><th>Nobody moves</th><th>1 in 5 walking</th></tr></thead><tbody>
@@ -100,7 +150,9 @@ footer{background:var(--ink);color:#c4d6dd;padding:34px max(5vw,18px)}footer .in
 
 <section class="band limits" id="limits"><div class="in"><h2>Know the limits</h2><ul>
 <li><b>Each hop is short</b>Usually 10 to 50 metres, and less through concrete. An SOS goes further only where other phones have the app.</li>
-<li><b>Not tested on a disaster</b>The mesh has been tested in simulations and between two emulated phones, not yet between real ones.</li>
+<li><b>Not tested on a disaster</b>The mesh has been tested in simulations and between two emulated phones, not yet between real ones. The real reach of long range and Wi-Fi is unknown.</li>
+<li><b>The automatic SOS is new</b>It has only been tested with simulated shaking. It cannot judge a phone in a pocket or hand, and it needs Bluetooth on.</li>
+<li><b>The Bangla is new</b>It was written by an AI and still needs checking by native speakers. Please report mistakes.</li>
 <li><b>An empty list proves nothing</b>Someone may be there with a dead phone, or without the app.</li>
 <li><b>Anyone nearby can read it</b>Messages are not private or verified. Your position is visible to every phone in the mesh, and a fake SOS is possible.</li>
 <li><b>Helping uses battery</b>Helpers stop passing messages on below 15%, and phones sending their own SOS stop below 30%.</li>
@@ -108,7 +160,7 @@ footer{background:var(--ink);color:#c4d6dd;padding:34px max(5vw,18px)}footer .in
 </ul></div></section>
 
 <section class="band get"><div class="in two"><div><h2>Set it up before you need it</h2><div class="go"><a class="btn" href="https://github.com/Jitu31415/SOS1/releases/latest/download/SignalLink-SOS.apk">Download for Android</a></div></div>
-<ol><li>Open the downloaded file on a phone with Android 8.0 or newer. Allow the install if Android asks.</li><li>Tap <b>Set up this phone now</b> and allow the permissions.</li><li>Turn on <b>Help SOS messages travel further</b>.</li><li>Ask the people you live and work with to do the same. The mesh is only as good as the number of phones in it.</li></ol></div></section>
+<ol><li>Open the downloaded file on a phone with Android 8.0 or newer. Allow the install if Android asks.</li><li>Tap <b>Set up this phone now</b> and allow the permissions.</li><li>Turn on <b>Help SOS messages travel further</b>.</li><li>Turn on <b>SOS by itself after an earthquake</b>, and follow the steps under <b>Keep the SOS running for longer</b>. They matter most on Xiaomi, Redmi and POCO phones.</li><li>Leave <b>Update automatically</b> on. New versions then arrive over Wi-Fi, but never during an SOS.</li><li>Ask the people you live and work with to do the same. The mesh is only as good as the number of phones in it.</li></ol></div></section>
 <footer><div class="in"><span>SignalLink SOS. Free and open source.</span><a href="https://github.com/Jitu31415/SOS1">Source code</a><a href="https://github.com/Jitu31415/SOS1/releases">All releases</a><a href="https://github.com/Jitu31415/SOS1/issues">Report a problem</a></div></footer>
 <script>{
 const $=id=>document.getElementById(id),cv=$('net'),g=cv.getContext('2d'),PX=50,VW=1000,VH=700,MAX=1100

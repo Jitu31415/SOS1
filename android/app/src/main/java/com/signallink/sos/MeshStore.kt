@@ -15,12 +15,17 @@ data class Found(
     val near: Place? = null,
     /** Signal strength when this phone last set [near] itself. */
     val nearRssi: Int? = null,
+    /** This phone last heard them on the long-range signal only, so they may be further away. */
+    val longRange: Boolean = false,
+    /** The freshest copy came as a Wi-Fi shout, see [WifiShout]. */
+    val wifi: Boolean = false,
 ) {
     fun secondsSince(now: Long) = (now - heardAt).coerceAtLeast(0) / 1000
     fun inRange(now: Long) = directAt != null && now - directAt <= DIRECT_MS
 
     companion object {
         const val DIRECT_MS = 15_000L
+        const val NORMAL_FIRST_MS = 3_000L
     }
 }
 
@@ -40,6 +45,7 @@ class MeshStore(private val random: Random = Random) {
     /** People this phone has only just learnt about. They must not wait behind a long queue. */
     private val news = ArrayDeque<Int>()
     private var newsTurn = false
+    private var shouted = random.nextInt(MAX_RELAYED)
     private var pass = random.nextInt(QUIET_PASSES)
 
     /** When another phone was last heard passing on this phone's own SOS. */
@@ -55,9 +61,11 @@ class MeshStore(private val random: Random = Random) {
         echoAt = null
     }
 
-    fun hearDirect(beacon: Beacon, rssi: Int, now: Long, here: Place? = null) {
+    fun hearDirect(beacon: Beacon, rssi: Int, now: Long, here: Place? = null, longRange: Boolean = false) {
         if (beacon.id in myIds) return
         val before = people[beacon.id]
+        // The normal signal guides the search. Mixing in the other one would upset the bar and the trend.
+        if (longRange && before?.directAt != null && !before.longRange && now - before.directAt < Found.NORMAL_FIRST_MS) return
         if (before == null && people.size >= MAX_PEOPLE) return
         if (before == null) repeat(NEWS_TURNS) { news += beacon.id }
         // They sent no position: the best guess is where we were when their signal was strongest.
@@ -70,11 +78,16 @@ class MeshStore(private val random: Random = Random) {
             directAt = now,
             near = if (closer) here else before?.near,
             nearRssi = if (closer) rssi else before?.nearRssi,
+            longRange = longRange,
         )
     }
 
-    /** [from] tells relays apart; it is their random Bluetooth address and is never stored or sent. */
-    fun hearRelay(relay: Relay, from: String, now: Long) {
+    /**
+     * [from] tells relays apart; it is their random Bluetooth address and is never stored or sent.
+     * It is null for a long-range or Wi-Fi copy, which must not count towards a crowd: most phones
+     * cannot hear it, so somebody still has to repeat the SOS on the normal signal.
+     */
+    fun hearRelay(relay: Relay, from: String?, now: Long, wifi: Boolean = false) {
         val id = relay.beacon.id
         if (id in myIds) {
             echoAt = now
@@ -83,7 +96,7 @@ class MeshStore(private val random: Random = Random) {
         val heardAt = now - relay.ageSeconds * 1000L
         val before = people[id]
         if (before == null && people.size >= MAX_PEOPLE) return
-        if (before == null || heardAt >= before.heardAt - SAME_NEWS_MS) {
+        if (from != null && (before == null || heardAt >= before.heardAt - SAME_NEWS_MS)) {
             val recent = carriers.getOrPut(id) { LinkedHashMap() }
             recent -= from
             recent[from] = now
@@ -99,6 +112,8 @@ class MeshStore(private val random: Random = Random) {
             directAt = before?.directAt,
             near = relay.near ?: before?.near,
             nearRssi = if (relay.near == null) before?.nearRssi else null,
+            longRange = before?.longRange ?: false,
+            wifi = wifi,
         )
     }
 
@@ -131,11 +146,22 @@ class MeshStore(private val random: Random = Random) {
         return queue.removeFirstOrNull()?.let(people::get)?.let { relay(it, now) }
     }
 
-    private fun relay(found: Found, now: Long) = Relay(
+    /**
+     * The SOS this phone should shout over Wi-Fi in this slot, if any. Half the slots are for
+     * listening only, because a phone may not hear others while it shouts.
+     */
+    fun shout(now: Long, onAirMs: Long): Relay? {
+        val carried = people.values.filter { fresh(it, now) && !crowded(it.beacon.id, now) }
+            .sortedByDescending { it.heardAt }.take(MAX_RELAYED)
+        if (carried.isEmpty() || random.nextBoolean()) return null
+        return relay(carried[shouted++ % carried.size], now, onAirMs)
+    }
+
+    private fun relay(found: Found, now: Long, onAirMs: Long = 2 * TURN_MS) = Relay(
         beacon = found.beacon,
         hops = (found.hops + 1).coerceAtMost(Relay.MAX_HOPS),
-        // The same packet stays on the air for a whole turn, so it is dated past the end of it.
-        ageSeconds = ((now - found.heardAt + 2 * TURN_MS + 999) / 1000).toInt(),
+        // The same packet stays on the air for a while, so it is dated past the end of that.
+        ageSeconds = ((now - found.heardAt + onAirMs + 999) / 1000).toInt(),
         near = found.near.takeIf { !found.beacon.hasLocation },
     )
 

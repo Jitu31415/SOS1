@@ -12,7 +12,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.IBinder
-import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
@@ -59,11 +58,12 @@ class HelperService : Service() {
             }
         }
         Mesh.get(this).wake()
-        getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
-            AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + WAKE_MS, wakeIntent(),
-        )
+        KeepAlive.alarm(this, WAKE_MS, wakeIntent())
+        KeepAlive.beat(this)
         return START_STICKY
     }
+
+    override fun onTaskRemoved(rootIntent: Intent?) = KeepAlive.swipedAway(this)
 
     override fun onDestroy() {
         scope.cancel()
@@ -81,17 +81,17 @@ class HelperService : Service() {
     )
 
     private fun text(state: MeshState) = state.problem ?: state.quietBecause ?: when (state.passingOn) {
-        0 -> "Listening. No SOS nearby."
-        1 -> "Passing on 1 SOS. Open the app to see it."
-        else -> "Passing on ${state.passingOn} SOS messages. Open the app to see them."
+        0 -> tr("Listening. No SOS nearby.")
+        1 -> tr("Passing on 1 SOS. Open the app to see it.")
+        else -> tr("Passing on %s SOS messages. Open the app to see them.", state.passingOn)
     }
 
     private fun notification(state: MeshState): Notification {
         getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(CHANNEL, "Helping others", NotificationManager.IMPORTANCE_LOW))
+            .createNotificationChannel(NotificationChannel(CHANNEL, tr("Helping others"), NotificationManager.IMPORTANCE_LOW))
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_sos)
-            .setContentTitle("Helping SOS messages travel further")
+            .setContentTitle(tr("Helping SOS messages travel further"))
             .setContentText(text(state))
             .setOngoing(true)
             .setOnlyAlertOnce(true)

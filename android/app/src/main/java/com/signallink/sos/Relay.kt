@@ -30,6 +30,7 @@ data class Relay(
         var flags = VERSION shl 5
         if (beacon.trapped) flags = flags or TRAPPED
         if (beacon.injured) flags = flags or INJURED
+        if (beacon.automatic) flags = flags or AUTOMATIC
         if (beacon.hasLocation) flags = flags or LOCATED else if (near != null) flags = flags or NEAR
         return ByteBuffer.allocate(Beacon.BLOCK_SIZE)
             .put(flags.toByte())
@@ -49,7 +50,7 @@ data class Relay(
         return ByteBuffer.allocate(Beacon.BLOCK_SIZE)
             .putShort(tag(beacon.id))
             .put(plain, 0, 4)
-            .put(Beacon.fitName(details.name, NAME_BYTES).toByteArray())
+            .put(Beacon.encodeName(details.name, NAME_BYTES))
             .array()
     }
 
@@ -64,6 +65,7 @@ data class Relay(
         private const val INJURED = 2
         private const val LOCATED = 4
         private const val NEAR = 8
+        private const val AUTOMATIC = 16
         private const val FINE = 600 // steps of 2 s, then steps of 90 s
         private const val MASK24 = 0xFFFFFF
 
@@ -92,12 +94,17 @@ data class Relay(
                     latitude = latitude.takeIf { located },
                     longitude = longitude.takeIf { located },
                     details = if (isNear) more?.copy(accuracyMeters = null) else more,
+                    automatic = flags and AUTOMATIC != 0,
                 ),
                 hops = hops,
                 ageSeconds = unpackAge(hopsAndAge and 0x3FF),
                 near = if (isNear) Place(latitude, longitude, more?.accuracyMeters ?: 100) else null,
             )
         }
+
+        /** Details for a [Shout], which has no room for the name or the age of the position. */
+        internal fun detailsFor(main: ByteArray, three: ByteArray): ByteArray = ByteBuffer.allocate(Beacon.BLOCK_SIZE)
+            .putShort(tag(ByteBuffer.wrap(main, 1, 4).getInt())).put(three).put(-1).array()
 
         // Always rounds up. If an age could shrink on its way around a circle of phones, they would
         // keep a lost SOS looking fresh for ever.

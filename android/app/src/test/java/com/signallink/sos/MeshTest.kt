@@ -113,6 +113,33 @@ class MeshTest {
         assertEquals((0 until 20).toSet(), (0 until 40).map { store.next(1000)!!.beacon.id }.toSet())
     }
 
+    // ------------------------------------------------------------ long range
+
+    @Test fun longRangeDoesNotDisturbTheNormalSignalReading() {
+        val store = MeshStore(Random(1))
+        store.hearDirect(sos, -60, 10_000)
+        store.hearDirect(sos, -99, 11_000, longRange = true)
+        assertEquals(-60.0, store.all.single().signal!!.quick, 0.0)
+        assertFalse(store.all.single().longRange)
+        store.hearDirect(sos, -99, 14_000, longRange = true) // the normal signal is gone
+        assertTrue(store.all.single().longRange)
+        assertTrue(store.all.single().inRange(20_000))
+        store.hearDirect(sos, -90, 14_500)
+        assertFalse(store.all.single().longRange)
+    }
+
+    @Test fun longRangeCopiesNeverSilenceTheNormalSignal() {
+        fun sentInFourPasses(from: (Int) -> String?): Int {
+            val store = MeshStore(Random(1))
+            store.hearDirect(sos, -70, 0)
+            repeat(20) { store.next(1000) } // past the turns for news
+            repeat(8) { store.hearRelay(Relay(sos, 1, 1), from(it), 1000) }
+            return (0 until 40).count { store.next(1000) != null }
+        }
+        assertEquals(40, sentInFourPasses { null })
+        assertTrue(sentInFourPasses { "phone $it" } < 25) // a crowd on the normal signal does
+    }
+
     // ------------------------------------------------------------ whole networks
 
     /** Phones that can hear their neighbours, each missing most turns as a real low-power scan does. */

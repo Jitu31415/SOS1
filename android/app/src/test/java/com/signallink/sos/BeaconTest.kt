@@ -48,7 +48,7 @@ class BeaconTest {
 
     @Test fun namesAreCutBetweenCharacters() {
         assertEquals("Alexandri", Beacon.fitName(" Alexandria "))
-        assertEquals("জিত", Beacon.fitName("জিতু"))
+        assertEquals("জিতু", Beacon.fitName("জিতু"))
         assertEquals("ab\uD83D\uDE00", Beacon.fitName("ab\uD83D\uDE00\uD83D\uDE00"))
     }
 
@@ -81,5 +81,16 @@ class BeaconTest {
         assertEquals("north", compass(359f))
         assertEquals("west", compass(-90f))
         assertEquals("south-east", compass(135f))
+    }
+}
+
+class AutomaticTest {
+    @org.junit.Test
+    fun anUnconfirmedSosSaysSoAllTheWay() {
+        for (automatic in listOf(true, false)) {
+            val beacon = Beacon(9, trapped = true, automatic = automatic)
+            org.junit.Assert.assertEquals(automatic, Beacon.decode(beacon.encodeMain(), null)!!.automatic)
+            org.junit.Assert.assertEquals(automatic, Relay.decode(Relay(beacon, 2, 60).encodeMain(), null)!!.beacon.automatic)
+        }
     }
 }
