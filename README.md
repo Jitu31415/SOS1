@@ -168,8 +168,3 @@ own SOS stop below 30%. Their own SOS carries on.
 
 `index.html` and `media` are the website. `video` holds the code that draws the
 video: `python video/render.py`.
-
-## The old web page
-
-`old-web-mockup` is an earlier web mock-up. It never sent or received anything, and
-its signals were made up. **Don't use it in an emergency.**
