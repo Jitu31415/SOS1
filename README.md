@@ -193,11 +193,16 @@ run `WifiTest.kt`.
   11 minutes and the last took 51.
 - **The Bangla was written by an AI** and still needs checking by native speakers.
   Please report anything that is wrong or unclear.
-- **The automatic SOS has only felt made-up shaking.** In 100 simulated quakes that
+- **The automatic SOS has only felt made-up earthquakes.** In 100 simulated quakes that
   peaked at 0.35 g it missed none and took about 8 seconds. It stayed quiet at 0.15 g
-  and below, and in simulated walking, driving, ringing, knocks and falls. Real life
-  may differ. It only works while the phone has been lying still for 2 minutes, not
-  in a pocket or hand, and only if Bluetooth is on. Its battery use is not measured.
+  and below, and in simulated walking, driving, ringing, knocks and falls. Version 3.1
+  often went off when a phone was picked up. Since 3.1.1 it stays quiet in simulated
+  pick-ups, except for about 2% of those where the phone is held almost flat in an
+  unsteady hand while locked.
+- **It only judges a phone that has been lying still for 2 minutes,** not one in a
+  pocket or hand, and not one that is unlocked, because then someone is using it. It
+  also gives up if the shaking leaves the phone tilted. Bluetooth must be on. Its
+  battery use is not measured.
 - **Signal strength is not a distance.** The app shows "strong" or "weak" and
   never a made-up number of metres.
 - **An empty list does not mean nobody is there.**

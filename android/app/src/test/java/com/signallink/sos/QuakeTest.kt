@@ -16,32 +16,35 @@ import kotlin.math.sin
 class QuakeTest {
     private val g = 9.81
 
-    /** A phone with a noisy sensor at 50 readings a second. [move] gives east, north and up in m/s². */
+    /** A phone with a noisy sensor at 50 readings a second. [move] gives east, north and up in m/s², [turn] and [lean] tilt it. */
     private class Phone(seed: Long, val tilt: Double = 0.0) {
         val detector = QuakeDetector()
         val random = Random(seed)
         var t = 0.0
         var fired: Double? = null
 
-        fun run(seconds: Double, turn: (Double) -> Double = { 0.0 }, move: (Double) -> DoubleArray = { DoubleArray(3) }) {
+        fun run(seconds: Double, turn: (Double) -> Double = { 0.0 }, lean: (Double) -> Double = { 0.0 }, move: (Double) -> DoubleArray = { DoubleArray(3) }) {
             val start = t
             while (t < start + seconds) {
                 val (e, n, u) = move(t - start)
                 val a = tilt + turn(t - start)
                 val up = u + 9.81
                 val x = e * cos(a) + up * sin(a)
-                val z = up * cos(a) - e * sin(a)
+                val upright = up * cos(a) - e * sin(a)
+                val b = lean(t - start)
+                val y = n * cos(b) + upright * sin(b)
+                val z = upright * cos(b) - n * sin(b)
                 fun noise() = random.nextGaussian() * 0.03
-                if (detector.add((t * 1e9).toLong() + 1, (x + noise()).toFloat(), (n + noise()).toFloat(), (z + noise()).toFloat())) fired = fired ?: (t - start)
+                if (detector.add((t * 1e9).toLong() + 1, (x + noise()).toFloat(), (y + noise()).toFloat(), (z + noise()).toFloat())) fired = fired ?: (t - start)
                 t += 0.02
             }
         }
     }
 
-    /** Random waves between 0.5 and 6 Hz that swell and die away. [peak] is the strongest sideways reading. */
-    private fun quake(seed: Long, peak: Double, seconds: Double): (Double) -> DoubleArray {
+    /** Random waves, normally between 0.5 and 6 Hz, that swell and die away. [peak] is the strongest sideways reading. */
+    private fun quake(seed: Long, peak: Double, seconds: Double, from: Double = 0.5, to: Double = 6.0): (Double) -> DoubleArray {
         val r = Random(seed)
-        val waves = List(3) { List(40) { Triple(0.5 * 12.0.pow(r.nextDouble()), r.nextDouble() * 2 * PI, r.nextGaussian()) } }
+        val waves = List(3) { List(40) { Triple(from * (to / from).pow(r.nextDouble()), r.nextDouble() * 2 * PI, r.nextGaussian()) } }
         fun raw(axis: Int, t: Double): Double {
             val swell = if (t < 3) 0.12 + 0.88 * (t / 3).pow(3) else if (t < seconds * 0.5) 1.0 else exp(-(t - seconds * 0.5) / (seconds * 0.2))
             return swell * waves[axis].sumOf { (f, p, a) -> a * sin(2 * PI * f * t + p) } * if (axis == 2) 0.6 else 1.0
@@ -67,6 +70,12 @@ class QuakeTest {
             println("  peak $peak g: noticed $noticed of 60")
             if (peak <= 0.1) assertEquals(0, noticed)
         }
+        // On soft ground, far from the centre, the shaking is slower.
+        for (peak in listOf(0.25, 0.35, 0.5)) {
+            val slow = (1L..60L).count { seed -> Phone(seed).run { run(150.0); run(60.0, move = quake(seed, peak * g, 50.0, 0.25, 2.0)); fired != null } }
+            println("  slow quake, peak $peak g: noticed $slow of 60")
+            assertTrue(slow >= 54)
+        }
     }
 
     @Test
@@ -82,7 +91,7 @@ class QuakeTest {
             "lying still for an hour" to { it.run(3600.0) },
             "ringing on a table" to { p -> p.run(30.0) { t -> if (t % 2 < 1) doubleArrayOf(3 * sin(2 * PI * 170 * t), 3 * cos(2 * PI * 170 * t), 2 * sin(2 * PI * 170 * t)) else DoubleArray(3) } },
             "picked up and carried away" to { p -> val s = step(p.random); p.run(60.0, turn = { t -> minOf(t, 1.0) * 1.0 }, move = { t -> if (t < 1) doubleArrayOf(2 * sin(6 * t), 1.0, 2 * cos(6 * t)) else s(t) }) },
-            "carried off in a bag" to { p -> p.run(120.0, flat, step(p.random)) },
+            "carried off in a bag" to { p -> p.run(120.0, flat, move = step(p.random)) },
             "standing up with it in a pocket" to { p -> val s = step(p.random); p.run(60.0, turn = { t -> minOf(t / 1.5, 1.0) * 1.4 }, move = { t -> if (t < 1.5) doubleArrayOf(1.5, 0.5, 2 * sin(4 * t)) else s(t) }) },
             "driven over a rough road" to { p -> val q = quake(p.random.nextLong(), 1.0, 120.0); p.run(60.0) { t -> q(t).let { doubleArrayOf(it[0] * 1.2, it[1] * 1.2, it[2] * 5) } } },
             "table knocked now and then" to { p -> p.run(120.0) { t -> val k = t % 4; val a = 5 * exp(-6 * k) * sin(2 * PI * 7 * k); doubleArrayOf(a, a / 2, a / 2) } },
@@ -94,6 +103,44 @@ class QuakeTest {
             println("$name: $wrong false alarms in $runs")
             assertEquals(name, 0, wrong)
         }
+    }
+
+    /** Slow random swaying between two frequencies, about [size] strong. */
+    private fun sway(r: Random, size: Double, from: Double, to: Double): (Double) -> Double {
+        val waves = List(6) { Triple(from * (to / from).pow(r.nextDouble()), r.nextDouble() * 2 * PI, r.nextGaussian() * size / 2.4) }
+        return { t -> waves.sumOf { (f, p, a) -> a * sin(2 * PI * f * t + p) } }
+    }
+
+    /** Lifted within a second, held at an angle in an unsteady hand, tapped, and perhaps put back after [until]. */
+    private fun Phone.pickUp(degrees: Double, unsteady: Double, shake: Double, taps: Double, seconds: Double = 60.0, until: Double = 1e9) {
+        val way = random.nextDouble() * 2 * PI
+        val held = { t: Double -> (if (t < until) minOf(t, 1.0) else maxOf(0.0, 1 - (t - until))) }
+        val turning = sway(random, Math.toRadians(unsteady), 0.2, 1.5)
+        val leaning = sway(random, Math.toRadians(unsteady), 0.2, 1.5)
+        val hand = List(3) { sway(random, shake, 0.8, 5.0) }
+        val rate = 2 + random.nextDouble() * 3
+        run(seconds, turn = { t -> held(t) * (Math.toRadians(degrees) * cos(way) + turning(t)) }, lean = { t -> held(t) * (Math.toRadians(degrees) * sin(way) + leaning(t)) }) { t ->
+            val lift = if (t < 1) 3 * sin(2 * PI * t) else if (t > until && t < until + 1) -3 * sin(2 * PI * (t - until)) else 0.0
+            val tap = if (t < until) taps * exp(-25 * (t * rate % 1) / rate) else 0.0
+            doubleArrayOf(held(t) * hand[0](t) + lift / 2 + tap / 4, held(t) * hand[1](t) + tap / 4, held(t) * hand[2](t) + lift - tap)
+        }
+    }
+
+    @Test
+    fun pickingItUpAndUsingItIsNot() {
+        val uses = mapOf<String, (Phone) -> Unit>(
+            "picked up and read" to { p -> p.pickUp(5 + p.random.nextDouble() * 55, 2.0, 0.2, 0.0) },
+            "picked up and typed on" to { p -> p.pickUp(5 + p.random.nextDouble() * 55, 3.0, 0.4, 1.5) },
+            "held almost flat" to { p -> p.pickUp(3 + p.random.nextDouble() * 9, 3.0, 0.4, 1.5) },
+            "held at 10 to 30 degrees" to { p -> p.pickUp(10 + p.random.nextDouble() * 20, 3.0, 0.4, 1.0) },
+            "held by someone lively" to { p -> p.pickUp(10 + p.random.nextDouble() * 50, 6.0, 1.0, 1.5) },
+            "looked at and put back" to { p -> p.pickUp(10 + p.random.nextDouble() * 50, 3.0, 0.4, 1.0, until = 3 + p.random.nextDouble() * 9) },
+            "typed on where it lies" to { p -> p.pickUp(0.0, 0.4, 0.15, 3.0) },
+        )
+        val wrong = uses.mapValues { (_, use) -> (1L..100L).count { seed -> Phone(seed).run { run(150.0); use(this); run(20.0); fired != null } } }
+        wrong.forEach { (name, count) -> println("$name: $count false alarms in 100") }
+        // Almost flat in an unsteady hand is the hardest to tell from a table. QuakeService also leaves out unlocked phones.
+        assertEquals(emptyMap<String, Int>(), wrong.filter { (name, count) -> count > if (name == "held almost flat") 3 else 0 })
     }
 
     @Test

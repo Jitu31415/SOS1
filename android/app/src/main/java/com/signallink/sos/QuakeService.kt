@@ -4,9 +4,12 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.KeyguardManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -46,8 +49,8 @@ import java.net.URL
  *
  * [QuakeDetector] decides from the motion sensor alone, without any network. Then the phone sounds
  * for [COUNTDOWN_MS] and sends the SOS unless someone stops it. A phone that was being carried
- * cannot be judged that way. For those the public USGS earthquake list is a backup while there is
- * internet: it only asks "Are you OK?" and never starts an SOS.
+ * cannot be judged that way, and one that is unlocked is being used. For those the public USGS
+ * earthquake list is a backup while there is internet: it only asks "Are you OK?" and never starts an SOS.
  */
 class QuakeService : Service(), SensorEventListener {
     private val main = Handler(Looper.getMainLooper())
@@ -61,6 +64,14 @@ class QuakeService : Service(), SensorEventListener {
     private var running = false
     private var holdsAwake = false
     private var listCheckedAt = 0L
+
+    /** The screen is on and unlocked: someone is using the phone, and can press SOS themselves. */
+    private var inUse = false
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent?) {
+            inUse = getSystemService(PowerManager::class.java).isInteractive && !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -90,6 +101,9 @@ class QuakeService : Service(), SensorEventListener {
             return
         }
         mutableActive.value = true
+        screen.onReceive(this, null)
+        val changes = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT) }
+        ContextCompat.registerReceiver(this, screen, changes, ContextCompat.RECEIVER_NOT_EXPORTED)
         // During an SOS there is nothing left to watch for, and the battery is needed.
         scope.launch(Dispatchers.Main) {
             SosService.state.map { it.active }.distinctUntilChanged().collect { sos ->
@@ -110,6 +124,7 @@ class QuakeService : Service(), SensorEventListener {
 
     override fun onDestroy() {
         if (running) {
+            if (active.value) unregisterReceiver(screen)
             getSystemService(SensorManager::class.java).unregisterListener(this)
             endAlarm()
             if (awake.isHeld) awake.release()
@@ -122,7 +137,8 @@ class QuakeService : Service(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     override fun onSensorChanged(event: SensorEvent) {
-        val shaking = detector.add(event.timestamp, event.values[0], event.values[1], event.values[2])
+        // Readings left out are a pause to the detector, so it waits for the phone to lie still again.
+        val shaking = !inUse && detector.add(event.timestamp, event.values[0], event.values[1], event.values[2])
         if (shaking && mutableAlarm.value == null && !Updater.sosActive(this)) startAlarm()
         val now = SystemClock.elapsedRealtime()
         if (listCheckedAt == 0L || now - listCheckedAt > LIST_MS) {
